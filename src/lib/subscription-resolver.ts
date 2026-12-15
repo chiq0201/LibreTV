@@ -64,13 +64,67 @@ async function fetchText(url: string, ua: string): Promise<FetchedText> {
   };
 }
 
-/** 文本是否已经是可解析的订阅 JSON */
+/**
+ * 去掉 JSON 里的 `//` 行注释与 `/* *\/` 块注释（字符串内的 `//` 原样保留）。
+ *
+ * 现实里不少配置仓用注释行来「停用」某些站点（饭太硬就是把失效条目整行 `//` 掉），
+ * 标准 JSON.parse 遇到这种会直接报错，先清掉才能解析。
+ */
+export function stripJsonComments(text: string): string {
+  if (!text.includes('//') && !text.includes('/*')) return text;
+  let out = '';
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      out += ch;
+      if (ch === '\\') {
+        if (i + 1 < text.length) out += text[i + 1];
+        i += 1;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i += 1;
+      out += '\n';
+      continue;
+    }
+    if (ch === '/' && text[i + 1] === '*') {
+      i += 2;
+      while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) i += 1;
+      i += 1;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+/** 宽松解析：原样解析失败时，去掉注释再试一次 */
+function parseLoose(text: string): unknown {
+  try {
+    return parseSubscriptionJson(text);
+  } catch (err) {
+    const cleaned = stripJsonComments(text);
+    if (cleaned === text) throw err;
+    return parseSubscriptionJson(cleaned);
+  }
+}
+
+/** 文本是否已经是可解析的订阅 JSON（允许 `//` 注释行） */
 export function looksLikeJsonText(text: string): boolean {
   const head = text.replace(/^\uFEFF/, '').trimStart();
   if (!head) return false;
   if (head[0] !== '{' && head[0] !== '[') return false;
   try {
-    parseSubscriptionJson(text);
+    parseLoose(text);
     return true;
   } catch {
     return false;
@@ -135,6 +189,49 @@ export function extractJsonFromBinary(text: string): unknown | undefined {
         }
       }
       idx = text.indexOf(anchor, idx + anchor.length);
+    }
+  }
+  return undefined;
+}
+
+/**
+ * 「图片伪装」接口的主流做法：一张正常 JPEG + 在 END 标记（FF D9）之后追加 base64 文本，
+ * 前面还有几个字节的随机盐、中间偶尔插入非 base64 字符做干扰（如 `**`）。
+ * 这里按「跳过 0~16 个盐字符 + 只保留 base64 字符 + 解码后必须像配置」的方式暴力试出来。
+ */
+export function extractJsonFromImagePayload(text: string): unknown | undefined {
+  const eoi = text.lastIndexOf('\u00ff\u00d9');
+  const tails = eoi >= 0 ? [text.slice(eoi + 2), text] : [text];
+
+  for (const tail of tails) {
+    const trimmed = tail.trim();
+    if (trimmed.length < 200) continue;
+    for (let salt = 0; salt <= 16; salt++) {
+      const body = trimmed.slice(salt).replace(/[^A-Za-z0-9+/=]/g, '');
+      if (body.length < 200) continue;
+      let decoded: string;
+      try {
+        decoded = Buffer.from(body, 'base64').toString('utf8');
+      } catch {
+        continue;
+      }
+      if (!decoded.includes('"sites"') && !decoded.includes('"urls"') && !decoded.includes('"storeHouse"')) {
+        continue;
+      }
+      const start = decoded.indexOf('{');
+      if (start < 0) continue;
+      try {
+        return parseLoose(decoded.slice(start));
+      } catch {
+        const sliced = sliceBalancedJson(decoded, start);
+        if (sliced) {
+          try {
+            return parseLoose(sliced);
+          } catch {
+            /* 盐猜错或内容损坏，继续下一个偏移 */
+          }
+        }
+      }
     }
   }
   return undefined;
@@ -233,7 +330,7 @@ export async function resolveSubscriptionConfig(input: string): Promise<Resolved
           const hoppedKind = classify(hopped);
           if (hoppedKind === 'json') {
             trace.push({ url: next, result: 'JSON' });
-            return { json: parseSubscriptionJson(hopped.text), via: next, trace };
+            return { json: parseLoose(hopped.text), via: next, trace };
           }
           fetched = hopped;
           kind = hoppedKind;
@@ -245,15 +342,21 @@ export async function resolveSubscriptionConfig(input: string): Promise<Resolved
 
     if (kind === 'json') {
       trace.push({ url, result: 'JSON' });
-      return { json: parseSubscriptionJson(fetched.text), via: url, trace };
+      return { json: parseLoose(fetched.text), via: url, trace };
     }
     if (kind === 'image') {
+      // 先按「JPEG + base64 尾巴」这条主流伪装路线解，再退回搜明文 JSON
+      const payload = extractJsonFromImagePayload(fetched.raw);
+      if (payload) {
+        trace.push({ url, result: '图片尾部 base64 解出配置' });
+        return { json: payload, via: url, trace };
+      }
       const embedded = extractJsonFromBinary(fetched.raw);
       if (embedded) {
         trace.push({ url, result: '图片里含明文 JSON' });
         return { json: embedded, via: url, trace };
       }
-      trace.push({ url, result: '返回图片（加密/伪装接口，需 TVBOX 客户端解密）' });
+      trace.push({ url, result: '返回图片（未能解出配置）' });
       return null;
     }
     if (kind === 'html') {

@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { extractCandidateUrls, extractJsonFromBinary, resolveSubscriptionConfig } from './subscription-resolver';
+import {
+  extractCandidateUrls,
+  extractJsonFromBinary,
+  extractJsonFromImagePayload,
+  resolveSubscriptionConfig,
+  stripJsonComments,
+} from './subscription-resolver';
 
 /**
  * 订阅入口解析单测：导航页展开、JS 跳转、图片伪装接口的明文 JSON 兜底。
@@ -59,6 +65,40 @@ describe('extractJsonFromBinary', () => {
   });
 });
 
+describe('stripJsonComments', () => {
+  it('去掉注释行，但保留字符串里的 //', () => {
+    const src = `{
+      // 停用的站点
+      "sites": [{ "api": "https://a.example.com/api.php/provide/vod" }]
+    }`;
+    const out = stripJsonComments(src);
+    expect(out).not.toContain('停用的站点');
+    expect(out).toContain('https://a.example.com/api.php/provide/vod');
+    expect(JSON.parse(out)).toMatchObject({ sites: [{ api: 'https://a.example.com/api.php/provide/vod' }] });
+  });
+});
+
+describe('extractJsonFromImagePayload', () => {
+  it('能从 JPEG 尾部的「盐 + base64」里解出带注释的配置', () => {
+    const json = `{
+      "spider": "https://spider.example.com/x.jar",
+      //{"name":"已停用","type":3,"api":"csp_Stop"},
+      "sites": [{ "name": "正版源", "type": 1, "api": "https://vod.example.com/api.php/provide/vod" }]
+    }`;
+    const b64 = Buffer.from(json, 'utf8').toString('base64');
+    // 模拟真实形态：JPEG 头 + 随机盐（8 字符）+ base64，中间插干扰字符
+    const noise = b64.slice(0, 100) + '**' + b64.slice(100);
+    const payload = '\u00ff\u00d8\u00ff\u00e0JFIF' + 'ZtHuXsxs' + noise;
+
+    const got = extractJsonFromImagePayload(payload) as { sites?: { name: string }[] };
+    expect(got?.sites?.[0]?.name).toBe('正版源');
+  });
+
+  it('纯图片（没有 base64 配置）返回 undefined', () => {
+    expect(extractJsonFromImagePayload('\u00ff\u00d8\u00ff\u00e0JFIFbinary')).toBeUndefined();
+  });
+});
+
 describe('resolveSubscriptionConfig', () => {
   it('直连 JSON 直接用，via 就是用户填的地址', async () => {
     state.routes.set('https://feed.example.com/a.json', {
@@ -109,5 +149,23 @@ describe('resolveSubscriptionConfig', () => {
     });
 
     await expect(resolveSubscriptionConfig('http://www.example.com/tv')).rejects.toThrow(/图片/);
+  });
+
+  it('图片型接口的 base64 尾巴能解出配置时直接导入（饭太硬那种）', async () => {
+    const json = `{
+      "spider": "https://spider.example.com/x.jar",
+      //{"name":"已停用","type":3,"api":"csp_Stop"},
+      "sites": [{ "name": "正版源", "type": 1, "api": "https://vod.example.com/api.php/provide/vod" }]
+    }`;
+    const b64 = Buffer.from(json, 'utf8').toString('base64');
+    const payload = '\u00ff\u00d8\u00ff\u00e0JFIF\u00ff\u00d9' + 'ZtHuXsxs' + b64;
+    state.routes.set('http://www.example.com/tv', {
+      body: Buffer.from(payload, 'latin1'),
+      contentType: 'image/x-ms-bmp',
+    });
+
+    const got = await resolveSubscriptionConfig('http://www.example.com/tv');
+    expect(got.via).toBe('http://www.example.com/tv');
+    expect(got.json).toMatchObject({ sites: [{ name: '正版源' }] });
   });
 });
