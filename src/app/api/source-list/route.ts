@@ -2,16 +2,66 @@ import { NextResponse } from 'next/server';
 import { guardRequest } from '@/lib/api-guard';
 import { checkLiveUrlAllowed, checkUpstreamAllowed, isValidProxyUrl } from '@/lib/ssrf';
 import { fetchUpstream } from '@/lib/fetch-utils';
-import { describeParseStats, parseSubscriptionJson, parseSubscriptionPayload, withSkipped } from '@/lib/tvbox-parser';
+import {
+  describeParseStats,
+  isTvboxPayload,
+  mergeWarehousePayloads,
+  parseSubscriptionJson,
+  parseSubscriptionPayload,
+  parseWarehouseRefs,
+  withSkipped,
+} from '@/lib/tvbox-parser';
 import type { SourceListPayload } from '@/lib/types';
 
 export const runtime = 'nodejs';
 
+/** 多仓最多展开的子仓数：再多也很难在一屏里用上，且会拖长首次导入耗时 */
+const MAX_WAREHOUSES = 8;
+/** 单仓订阅的原始解析结果（点播/直播源未做公网校验） */
+type ParsedSubscription = ReturnType<typeof parseSubscriptionPayload>;
+
 /**
- * 拉取远程数据源订阅，自动识别两种格式：
+ * 展开多仓：并行拉取每个子仓，按名称加前缀合并。
+ * 单个子仓失败不影响其余仓（计入 stats 的「子仓不可用」），全部失败才报错。
+ */
+async function expandWarehouses(refs: { url: string; name?: string }[]): Promise<ParsedSubscription> {
+  const targets = refs.slice(0, MAX_WAREHOUSES);
+  const overflow = refs.length - targets.length;
+  const failures: string[] = [];
+  const parts: { name?: string; payload: ParsedSubscription }[] = [];
+
+  const results = await Promise.all(
+    targets.map(async (ref) => {
+      try {
+        const res = await fetchUpstream(ref.url, { timeoutMs: 8000, headers: { Accept: 'application/json' } });
+        if (!res.ok) {
+          failures.push(ref.name || ref.url);
+          return null;
+        }
+        const sub = parseSubscriptionPayload(parseSubscriptionJson(await res.text()));
+        return { name: ref.name, payload: sub };
+      } catch {
+        failures.push(ref.name || ref.url);
+        return null;
+      }
+    })
+  );
+  for (const item of results) if (item) parts.push(item);
+
+  const merged = mergeWarehousePayloads(parts, failures);
+  if (overflow > 0) {
+    merged.stats = { ...merged.stats!, truncated: (merged.stats?.truncated ?? 0) + overflow };
+  }
+  return merged;
+}
+
+/**
+ * 拉取远程数据源订阅，自动识别三种格式：
  * 1. LibreTV-SourceList JSON：{ name?, sources: [点播源], liveSources: [直播源] }（也接受裸数组与老格式）；
  * 2. TVBOX 配置 JSON：{ sites: [站点], lives: [直播源] }，仅导入直连类条目
- *    （type=1 的 Apple CMS 接口与 M3U 直播），Spider / XML 等跳过并计入统计。
+ *    （type=1 的 Apple CMS 接口与 M3U 直播），Spider / XML 等跳过并计入统计；
+ * 3. 影视仓 / TVBOX 多仓：{ urls: [...] } / { storeHouse: [...] } / 地址数组，
+ *    逐个拉取子仓后合并（子仓名作为源名前缀），失败的子仓不阻断其余仓。
  *
  * 点播源与直播源的地址放行策略不同（点播一律拒绝内网，直播可用 LIVE_ALLOW_PRIVATE 放行），
  * 因此两类分别校验，不能共用一把尺子；被校验拦下的条目同样计入统计，便于前端说明导入结果。
@@ -39,9 +89,12 @@ export async function GET(req: Request) {
     // 读文本而非 res.json()：部分配置带注释/尾随逗号，需要宽容解析
     const text = await res.text();
 
-    let parsed;
+    let parsed: ParsedSubscription;
     try {
-      parsed = parseSubscriptionPayload(parseSubscriptionJson(text));
+      const json = parseSubscriptionJson(text);
+      // 单仓优先：含 sites/lives 的配置不能再当多仓展开
+      const refs = isTvboxPayload(json) ? null : parseWarehouseRefs(json);
+      parsed = refs ? await expandWarehouses(refs) : parseSubscriptionPayload(json);
     } catch (err) {
       return NextResponse.json(
         { error: err instanceof Error ? err.message : '订阅内容格式不正确' },

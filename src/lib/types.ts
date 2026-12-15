@@ -209,12 +209,14 @@ export type SubscriptionSkipReason =
   /** 接口目录条目自身标记 enabled: false（发布者主动停用，不是异常） */
   | 'disabled'
   /** 地址非法、非 http(s) 或未通过服务端公网校验 */
-  | 'invalidUrl';
+  | 'invalidUrl'
+  /** 多仓里的子仓地址拉取失败（HTTP 错误 / 超时 / 内容不是可识别的单仓配置） */
+  | 'warehouse';
 
 /** 订阅解析统计：说明跳过与截断情况，用于导入结果提示 */
 export interface SubscriptionParseStats {
-  /** 识别出的订阅格式 */
-  format: 'libretv' | 'tvbox' | 'source-catalog';
+  /** 识别出的订阅格式（tvbox-multi = 影视仓/TVBox 多仓，已展开合并） */
+  format: 'libretv' | 'tvbox' | 'source-catalog' | 'tvbox-multi';
   /** 被跳过的条目总数 */
   skipped: number;
   /** 跳过原因分类计数 */

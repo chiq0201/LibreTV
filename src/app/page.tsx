@@ -16,6 +16,7 @@ import { useToast } from '@/components/toast';
 import { EmptyState } from '@/components/states';
 import { Icon } from '@/components/icon';
 import { SiteFooter } from '@/components/site-footer';
+import { NetdiskResults } from '@/components/netdisk-results';
 
 /**
  * 首页：搜索（URL ?s= 驱动，可后退/分享）+ 豆瓣推荐。
@@ -296,8 +297,7 @@ function HomeContent() {
 
         {/* 搜索结果 */}
         {urlQuery && (
-          <section aria-label="搜索结果" className="mb-10">
-            <div className="flex items-center justify-between mb-3">
+          <section aria-label="搜索结果" className="mb-10">            <div className="flex items-center justify-between mb-3">
               <h2 className="text-sm text-muted">
                 “<span className="text-content">{urlQuery}</span>” 的搜索结果
                 {isSearching ? (
@@ -377,6 +377,9 @@ function HomeContent() {
             )}
           </section>
         )}
+
+        {/* 网盘资源：与 CMS 源结果并列展示，只列片名/路径/体积 */}
+        {urlQuery && <NetdiskResults keyword={urlQuery} />}
 
         {/* 首页推荐（有搜索时隐藏） */}
         {!urlQuery && (
