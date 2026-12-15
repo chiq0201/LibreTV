@@ -1,7 +1,6 @@
 'use client';
 
 import type { SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanResponse, BangumiCalendarResponse, AuthStatusResponse, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult } from './types';
-import type { NetdiskResultItem, NetdiskStatusPayload } from './netdisk';
 
 /**
  * 客户端 API 封装。401 时触发全局事件打开登录框，
@@ -234,55 +233,6 @@ export const api = {
   fetchSourceList: (url: string) => {
     const sp = new URLSearchParams({ url });
     return request<SourceListPayload>(`/api/source-list?${sp.toString()}`);
-  },
-
-  /** —— 网盘（百度网盘开放平台）—— */
-
-  /** 网盘授权状态：是否填了应用凭据、是否已授权 */
-  netdiskStatus: (signal?: AbortSignal) =>
-    request<NetdiskStatusPayload>('/api/netdisk/baidu/status', { signal }),
-
-  /** 保存开放平台应用的 API Key / Secret（保存后需重新授权） */
-  saveNetdiskCredentials: (appKey: string, appSecret: string) =>
-    request<NetdiskStatusPayload>('/api/netdisk/baidu/credentials', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ appKey, appSecret }),
-    }),
-
-  /** 清除网盘全部配置（凭据 + 令牌） */
-  clearNetdiskCredentials: () =>
-    request<NetdiskStatusPayload>('/api/netdisk/baidu/credentials', { method: 'DELETE' }),
-
-  /** 授权第一步：申请设备码 */
-  netdiskDeviceCode: () =>
-    request<{
-      deviceCode: string;
-      userCode: string;
-      verificationUrl: string;
-      qrcodeUrl?: string;
-      expiresIn: number;
-      interval: number;
-    }>('/api/netdisk/baidu/device-code', { method: 'POST' }),
-
-  /** 授权第二步：用设备码换令牌（用户未确认时返回 pending） */
-  netdiskDeviceToken: (deviceCode: string) =>
-    request<{ pending: boolean; status?: NetdiskStatusPayload }>('/api/netdisk/baidu/device-token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deviceCode }),
-    }),
-
-  /** 退出网盘授权（保留应用凭据） */
-  netdiskLogout: () =>
-    request<NetdiskStatusPayload>('/api/netdisk/baidu/logout', { method: 'POST' }),
-
-  /** 按片名搜索网盘视频文件（只要片名/路径/体积，不含海报） */
-  searchNetdisk: (wd: string, signal?: AbortSignal) => {
-    const sp = new URLSearchParams({ wd });
-    return request<{ keyword: string; items: NetdiskResultItem[] }>(`/api/netdisk/baidu/search?${sp.toString()}`, {
-      signal,
-    });
   },
 
   /** 把源列表发布到公开粘贴板换回订阅链接（走服务端代理：绕开 CORS，且目标域名固定不可控） */

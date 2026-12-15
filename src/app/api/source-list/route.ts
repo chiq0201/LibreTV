@@ -2,12 +2,7 @@ import { NextResponse } from 'next/server';
 import { guardRequest } from '@/lib/api-guard';
 import { checkLiveUrlAllowed, checkUpstreamAllowed, isValidProxyUrl } from '@/lib/ssrf';
 import { fetchUpstream } from '@/lib/fetch-utils';
-import {
-  describeParseStats,
-  parseSubscriptionJson,
-  parseSubscriptionPayload,
-  withSkipped,
-} from '@/lib/tvbox-parser';
+import { describeParseStats, parseSubscriptionJson, parseSubscriptionPayload, withSkipped } from '@/lib/tvbox-parser';
 import type { SourceListPayload } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -44,7 +39,7 @@ export async function GET(req: Request) {
     // 读文本而非 res.json()：部分配置带注释/尾随逗号，需要宽容解析
     const text = await res.text();
 
-    let parsed: ReturnType<typeof parseSubscriptionPayload>;
+    let parsed;
     try {
       parsed = parseSubscriptionPayload(parseSubscriptionJson(text));
     } catch (err) {

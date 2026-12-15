@@ -102,10 +102,6 @@ export function SiteFooter() {
           {version && <UpdateTip update={upstreamUpdate} />}
         </a>
         {' · '}
-        <a href="/netdisk" className="hover:text-accent">
-          网盘
-        </a>
-        {' · '}
         AGPL-3.0 License
       </p>
     </footer>
