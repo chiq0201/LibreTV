@@ -241,4 +241,9 @@ export interface SourceListPayload {
   liveSources: Omit<LiveSourceConfig, 'key'>[];
   /** 解析统计（格式、跳过与截断），老数据可能缺失 */
   stats?: SubscriptionParseStats;
+  /**
+   * 入口页被自动展开时，实际取到配置的地址（与用户填入的不同才会有值）。
+   * 例：粘的是导航页，服务端从页面里找到真正的 TVBOX 多仓地址。
+   */
+  via?: string;
 }
