@@ -11,6 +11,7 @@ import {
   parseWarehouseRefs,
   withSkipped,
 } from '@/lib/tvbox-parser';
+import { TVBOX_UA, resolveSubscriptionConfig } from '@/lib/subscription-resolver';
 import type { SourceListPayload } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -33,7 +34,11 @@ async function expandWarehouses(refs: { url: string; name?: string }[]): Promise
   const results = await Promise.all(
     targets.map(async (ref) => {
       try {
-        const res = await fetchUpstream(ref.url, { timeoutMs: 8000, headers: { Accept: 'application/json' } });
+        // 子仓同样要带 TVBOX UA：不少子仓按 UA 分流，浏览器 UA 只会拿到图片/导航页
+        const res = await fetchUpstream(ref.url, {
+          timeoutMs: 8000,
+          headers: { 'User-Agent': TVBOX_UA, Accept: '*/*' },
+        });
         if (!res.ok) {
           failures.push(ref.name || ref.url);
           return null;
@@ -82,16 +87,13 @@ export async function GET(req: Request) {
   }
 
   try {
-    const res = await fetchUpstream(target, { timeoutMs: 8000, headers: { Accept: 'application/json' } });
-    if (!res.ok) {
-      return NextResponse.json({ error: `订阅地址返回 HTTP ${res.status}` }, { status: 502 });
-    }
-    // 读文本而非 res.json()：部分配置带注释/尾随逗号，需要宽容解析
-    const text = await res.text();
-
     let parsed: ParsedSubscription;
+    let via = target;
     try {
-      const json = parseSubscriptionJson(text);
+      // 入口解析：直连 JSON / 导航页展开 / 图片型接口的明文 JSON 兜底都在这一层
+      const resolved = await resolveSubscriptionConfig(target);
+      via = resolved.via;
+      const json = resolved.json;
       // 单仓优先：含 sites/lives 的配置不能再当多仓展开
       const refs = isTvboxPayload(json) ? null : parseWarehouseRefs(json);
       parsed = refs ? await expandWarehouses(refs) : parseSubscriptionPayload(json);
@@ -127,7 +129,14 @@ export async function GET(req: Request) {
       );
     }
 
-    const payload: SourceListPayload = { name: parsed.name, sources, liveSources, stats };
+    const payload: SourceListPayload = {
+      name: parsed.name,
+      sources,
+      liveSources,
+      stats,
+      // 入口页被展开时告诉前端「实际是从哪个地址取到的配置」，便于用户核对
+      via: via === target ? undefined : via,
+    };
     return NextResponse.json(payload);
   } catch (err) {
     return NextResponse.json(

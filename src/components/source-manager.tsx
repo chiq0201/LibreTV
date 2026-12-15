@@ -1181,7 +1181,7 @@ function SourceSubscriptions() {
       <div className="flex gap-2 mb-2">
         <input
           className="input flex-1 min-w-0"
-          placeholder="订阅地址（LibreTV 源列表 / TVBOX 单仓 / 影视仓多仓 JSON URL）"
+          placeholder="订阅地址（LibreTV 源列表 / TVBOX 单仓 / 多仓 JSON / 影视仓「接口」入口页）"
           value={subUrl}
           onChange={(e) => setSubUrl(e.target.value)}
           onKeyDown={(e) => {
@@ -1200,6 +1200,8 @@ function SourceSubscriptions() {
         <p className="text-xs text-faint">
           一份订阅可同时下发点播源与直播源，支持 LibreTV 源列表、TVBOX 单仓配置与影视仓多仓（urls / storeHouse
           形式的子仓列表，展开后源名带子仓前缀，最多 8 个子仓；仅导入可直接使用的接口，Spider 类站点自动跳过）；
+          也可以直接粘影视仓客户端的「接口」入口地址（如 http://xxx/tv）：会带着 TVBOX 身份请求，返回网页时自动从里面挑出配置地址再试。
+          若对方只返回图片（加密接口，需 TVBOX / 影视仓 客户端解密），网页端取不到源，会明确报错。
           「导出数据源」生成 LibreTV 订阅 JSON；「导出 TVBox」生成 TVBox 可直接使用的订阅 JSON。
         </p>
       ) : (
