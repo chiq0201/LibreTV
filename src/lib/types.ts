@@ -209,14 +209,12 @@ export type SubscriptionSkipReason =
   /** 接口目录条目自身标记 enabled: false（发布者主动停用，不是异常） */
   | 'disabled'
   /** 地址非法、非 http(s) 或未通过服务端公网校验 */
-  | 'invalidUrl'
-  /** 多仓里的子仓地址拉取失败（HTTP 错误 / 超时 / 内容不是可识别的单仓配置） */
-  | 'warehouse';
+  | 'invalidUrl';
 
 /** 订阅解析统计：说明跳过与截断情况，用于导入结果提示 */
 export interface SubscriptionParseStats {
-  /** 识别出的订阅格式（tvbox-multi = 影视仓/TVBox 多仓，已展开合并） */
-  format: 'libretv' | 'tvbox' | 'source-catalog' | 'tvbox-multi';
+  /** 识别出的订阅格式 */
+  format: 'libretv' | 'tvbox' | 'source-catalog';
   /** 被跳过的条目总数 */
   skipped: number;
   /** 跳过原因分类计数 */
@@ -241,9 +239,4 @@ export interface SourceListPayload {
   liveSources: Omit<LiveSourceConfig, 'key'>[];
   /** 解析统计（格式、跳过与截断），老数据可能缺失 */
   stats?: SubscriptionParseStats;
-  /**
-   * 入口页被自动展开时，实际取到配置的地址（与用户填入的不同才会有值）。
-   * 例：粘的是导航页，服务端从页面里找到真正的 TVBOX 多仓地址。
-   */
-  via?: string;
 }
