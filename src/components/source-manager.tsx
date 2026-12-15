@@ -7,6 +7,7 @@ import { Dropdown, type DropdownOption } from './dropdown';
 import { Icon, type IconName } from './icon';
 import { LiveSourceManager } from './live-source-manager';
 import { CloudSyncPanel } from './cloud-sync-panel';
+import { NetdiskSettingsPanel } from './netdisk-settings-panel';
 import {
   HealthBadge,
   SearchInput,
@@ -48,7 +49,7 @@ import { buildTvboxConfig } from '@/lib/tvbox-export';
  */
 
 type PrimaryTab = 'sources' | 'prefs' | 'data';
-type SecondaryTab = 'vod' | 'live' | 'subs' | 'playback' | 'image' | 'home' | 'io' | 'sync';
+type SecondaryTab = 'vod' | 'live' | 'subs' | 'netdisk' | 'playback' | 'image' | 'home' | 'io' | 'sync';
 
 const PRIMARY_TABS: { id: PrimaryTab; label: string; icon: IconName }[] = [
   { id: 'sources', label: '源管理', icon: 'link' },
@@ -61,6 +62,7 @@ const SECONDARY_TABS: Record<PrimaryTab, { id: SecondaryTab; label: string }[]> 
     { id: 'vod', label: '点播源' },
     { id: 'live', label: '直播源' },
     { id: 'subs', label: '数据源订阅' },
+    { id: 'netdisk', label: '网盘' },
   ],
   prefs: [
     { id: 'playback', label: '播放与过滤' },
@@ -149,6 +151,7 @@ export function SourceManagerDrawer({ open, onClose }: { open: boolean; onClose:
       {current === 'image' && <ImagePanel />}
       {current === 'home' && <HomePanel />}
       {current === 'subs' && <SourceSubscriptions />}
+      {current === 'netdisk' && <NetdiskSettingsPanel />}
       {current === 'io' && <ConfigIoPanel />}
       {current === 'sync' && <CloudSyncPanel />}
     </Drawer>
@@ -320,7 +323,7 @@ function VodSourcesPanel() {
         <EmptyState
           icon="link"
           title="还没有添加任何点播源"
-          description="添加一个 Apple CMS 采集站 API 即可开始搜索影片；也可到「数据源订阅」一次导入点播源与直播源"
+          description="添加一个 Apple CMS 采集站 API 即可开始搜索影片；也可到「数据源订阅」一次导入点播源与直播源（支持影视仓/TVBOX 多仓），网盘文件在「网盘」里授权"
           action={
             <button className="btn-primary btn-sm" onClick={() => setEditing('__new__')}>
               添加第一个点播源
@@ -1178,7 +1181,7 @@ function SourceSubscriptions() {
       <div className="flex gap-2 mb-2">
         <input
           className="input flex-1 min-w-0"
-          placeholder="订阅地址（LibreTV 源列表或 TVBOX 配置的 JSON URL）"
+          placeholder="订阅地址（LibreTV 源列表 / TVBOX 单仓 / 影视仓多仓 JSON URL）"
           value={subUrl}
           onChange={(e) => setSubUrl(e.target.value)}
           onKeyDown={(e) => {
@@ -1195,7 +1198,8 @@ function SourceSubscriptions() {
       </div>
       {store.subscriptions.length === 0 ? (
         <p className="text-xs text-faint">
-          一份订阅可同时下发点播源与直播源，支持 LibreTV 源列表与 TVBOX 配置（仅导入可直接使用的接口，Spider 类站点自动跳过）；
+          一份订阅可同时下发点播源与直播源，支持 LibreTV 源列表、TVBOX 单仓配置与影视仓多仓（urls / storeHouse
+          形式的子仓列表，展开后源名带子仓前缀，最多 8 个子仓；仅导入可直接使用的接口，Spider 类站点自动跳过）；
           「导出数据源」生成 LibreTV 订阅 JSON；「导出 TVBox」生成 TVBox 可直接使用的订阅 JSON。
         </p>
       ) : (
