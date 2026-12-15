@@ -42,6 +42,8 @@ export interface AppSettings {
    * 类名判定与同步见 lib/mini-progress-bar.ts。
    */
   miniProgressBar: boolean;
+  /** 观看记录保留条数（默认 100，超出按最后观看时间淘汰；跨设备同步时随设置一起走） */
+  historyLimit: number;
   /** 跳过片段：按归一化剧名持久化，详见 lib/skip-marks.ts */
   skipMarks: Record<string, SkipMark>;
   /**
@@ -360,6 +362,7 @@ export const useAppStore = create<AppState>()(
       volumeBoost: false,
       // 细进度条默认开启：这是多年既有行为，新增的只是「可以关掉」的入口
       miniProgressBar: true,
+      historyLimit: 100,
       skipMarks: {},
       // 自动跳过默认开启，但只有用户真正标记过片段才生效
       autoSkipSegments: true,
@@ -964,6 +967,7 @@ export const useAppStore = create<AppState>()(
         autoplayNext: s.autoplayNext,
         volumeBoost: s.volumeBoost,
         miniProgressBar: s.miniProgressBar,
+        historyLimit: s.historyLimit,
         skipMarks: s.skipMarks,
         autoSkipSegments: s.autoSkipSegments,
         imageProxyMode: s.imageProxyMode,

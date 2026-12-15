@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LibreTV 浏览器诊断</title>
+<style>
+  body { background:#111; color:#eee; font-family: sans-serif; margin:0; padding:24px; font-size:20px; line-height:1.7; }
+  h1 { font-size:26px; margin:0 0 12px; }
+  .row { border-bottom:1px solid #333; padding:8px 0; }
+  .k { color:#9ad; }
+  .ok { color:#6f6; }
+  .no { color:#f66; }
+  .tip { margin-top:18px; padding:12px; background:#1b1b1b; border-left:4px solid #9ad; font-size:18px; }
+  code { color:#ffd479; word-break:break-all; }
+</style>
+</head>
+<body>
+<h1>LibreTV 浏览器诊断</h1>
+<div id="out">正在检测…</div>
+<div class="tip">
+  把这一页的内容拍照发给豆包，就能判断白屏原因。<br>
+  重点看「内核版本」和「可选链 ?.」两项。
+</div>
+<script>
+(function () {
+  var out = document.getElementById('out');
+  function row(k, v, cls) {
+    var d = document.createElement('div');
+    d.className = 'row';
+    d.innerHTML = '<span class="k">' + k + '：</span><span class="' + (cls || '') + '">' + v + '</span>';
+    out.appendChild(d);
+  }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+
+  var ua = navigator.userAgent || '';
+  row('UA', '<code>' + esc(ua) + '</code>');
+
+  var m = /Chrome\/(\d+)/.exec(ua);
+  var ver = m ? parseInt(m[1], 10) : 0;
+  row('内核版本', m ? ('Chrome ' + ver + (ver >= 92 ? '（够用）' : '（偏低，主站会白屏）')) : '不是 Chromium 内核', m && ver >= 92 ? 'ok' : 'no');
+
+  var tests = [
+    ['Promise', typeof Promise !== 'undefined'],
+    ['fetch', typeof fetch !== 'undefined'],
+    ['localStorage', (function () { try { localStorage.setItem('t', '1'); localStorage.removeItem('t'); return true; } catch (e) { return false; } })()],
+    ['MediaSource(MSE)', typeof window.MediaSource !== 'undefined'],
+    ['可选链 ?.', (function () { try { new Function('var a={};return a?.b;')(); return true; } catch (e) { return false; } })()],
+    ['Array.prototype.at', typeof [].at === 'function'],
+    ['crypto.randomUUID', !!(window.crypto && crypto.randomUUID)],
+    ['ResizeObserver', typeof window.ResizeObserver !== 'undefined']
+  ];
+  for (var i = 0; i < tests.length; i++) {
+    row(tests[i][0], tests[i][1] ? '支持' : '不支持', tests[i][1] ? 'ok' : 'no');
+  }
+
+  var pass = tests[4][1] && tests[5][1] && tests[6][1];
+  row('结论', pass ? '这台浏览器理论上能跑主站，白屏另有原因（多半是脚本被拦或内存不足）' : '这台浏览器版本太旧，主站前端跑不起来，所以白屏', pass ? 'ok' : 'no');
+  row('屏幕', window.screen.width + ' x ' + window.screen.height + '，DPR ' + (window.devicePixelRatio || 1));
+})();
+</script>
+</body>
+</html>

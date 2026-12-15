@@ -42,6 +42,8 @@ export interface VideoInfo {
 
 export interface VideoDetail {
   episodes: string[];
+  /** 与 episodes 一一对应的分集名称，采集站未提供时为 undefined */
+  episodeTitles?: string[];
   videoInfo: VideoInfo;
 }
 

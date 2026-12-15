@@ -218,16 +218,18 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
                       复制链接
                     </button>
                   </div>
-                  <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-7 gap-2 max-h-[40vh] overflow-y-auto scrollbar-thin pr-1">
+                  <div className="flex flex-col gap-1.5 max-h-[40vh] overflow-y-auto scrollbar-thin pr-1">
                     {episodes.map((_, i) => {
                       const realIndex = reversed ? detail.episodes.length - 1 - i : i;
+                      const label = detail.episodeTitles?.[realIndex] || `第 ${realIndex + 1} 集`;
                       return (
                         <button
                           key={realIndex}
-                          className="btn-ghost btn-sm !px-1 text-center"
+                          className="btn-ghost btn-sm !px-3 w-full justify-start text-left whitespace-normal break-words leading-snug"
                           onClick={() => play(realIndex)}
+                          title={label}
                         >
-                          {realIndex + 1}
+                          {label}
                         </button>
                       );
                     })}

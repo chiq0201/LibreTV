@@ -13,6 +13,21 @@ import { PERSIST_KEY, flushPendingPersist } from './persist-storage';
  *   高频写入不再拖累设置快照的序列化。
  */
 
+/**
+ * 本地数据被删除/清空时广播事件，供跨设备同步把「删除」也同步出去。
+ * 同步文件只做并集合并，不广播删除的话，下次拉取会把刚删的记录又合并回来。
+ * 用 window 事件而不是直接 import cloud-sync，是为了避免 db → cloud-sync → db 的循环依赖。
+ */
+function emitSyncChange(detail: Record<string, unknown>): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('libretv-sync-change', { detail }));
+    }
+  } catch {
+    /* 忽略 */
+  }
+}
+
 export interface HistoryEntry {
   /** 主键：`${sourceKey}_${vodId}` */
   id: string;
@@ -103,6 +118,19 @@ db.version(3).stores({
 });
 
 export const MAX_HISTORY = 100;
+
+/**
+ * 运行时可变的历史条数上限（设置里的「保留观看记录条数」，默认沿用 MAX_HISTORY）。
+ * 放在 db 层是因为 upsertHistory 每次写入都要用；不能反向 import store（会成环）。
+ */
+let historyLimit = MAX_HISTORY;
+export function setHistoryLimit(n: number): void {
+  const v = Math.floor(Number(n));
+  historyLimit = Number.isFinite(v) && v > 0 ? Math.min(v, 2000) : MAX_HISTORY;
+}
+export function getHistoryLimit(): number {
+  return historyLimit;
+}
 export const MAX_SEARCH_HISTORY = 10;
 
 export async function upsertHistory(entry: Omit<HistoryEntry, 'id'>): Promise<void> {
@@ -119,8 +147,8 @@ export async function upsertHistory(entry: Omit<HistoryEntry, 'id'>): Promise<vo
   await db.history.put(merged);
   // 淘汰最旧记录
   const count = await db.history.count();
-  if (count > MAX_HISTORY) {
-    const oldest = await db.history.orderBy('timestamp').limit(count - MAX_HISTORY).toArray();
+  if (count > historyLimit) {
+    const oldest = await db.history.orderBy('timestamp').limit(count - historyLimit).toArray();
     await db.history.bulkDelete(oldest.map((o) => o.id));
   }
 }
@@ -144,11 +172,13 @@ export async function updateHistoryProgress(
 
 export async function removeHistory(sourceKey: string, vodId: string): Promise<void> {
   await db.history.delete(`${sourceKey}_${vodId}`);
+  emitSyncChange({ type: 'delete', kind: 'history', key: `${sourceKey}_${vodId}` });
 }
 
 export async function clearAllHistory(): Promise<void> {
   // 一并清进度表：否则从历史重新打开时可能取到已清空的旧进度
   await Promise.all([db.history.clear(), db.progress.clear()]);
+  emitSyncChange({ type: 'clear', kinds: ['history', 'progress'] });
 }
 
 export function progressKeyOf(sourceKey: string, vodId: string, episodeIndex: number): string {
@@ -182,16 +212,23 @@ export async function addSearchHistory(text: string): Promise<void> {
 
 export async function removeSearchHistory(text: string): Promise<void> {
   await db.searchHistory.delete(text);
+  emitSyncChange({ type: 'delete', kind: 'searchHistory', key: text });
 }
 
 export async function clearSearchHistory(): Promise<void> {
   await db.searchHistory.clear();
+  emitSyncChange({ type: 'clear', kinds: ['searchHistory'] });
 }
 
 /** 撤销「清空搜索记录」：按原时间戳回填，保持原有顺序 */
 export async function restoreSearchHistory(entries: SearchHistoryEntry[]): Promise<void> {
   if (entries.length === 0) return;
-  await db.searchHistory.bulkPut(entries);
+  // 撤销清空后重新打时间戳：同步侧用「条目时间 > 清空时间」判断是否该丢弃，
+  // 沿用旧时间戳会让这些记录在下次拉取时被清空墓碑再次抹掉。相对顺序保持不变。
+  const base = Date.now();
+  const revived = entries.map((e, i) => ({ ...e, timestamp: base + i }));
+  await db.searchHistory.bulkPut(revived);
+  emitSyncChange({ type: 'restore', kind: 'searchHistory' });
 }
 
 // —— 直播测活缓存（TTL 过滤由调用方负责，本层只管存取） ——

@@ -12,3 +12,13 @@ vitest-results.json
 .zcode/
 .codebuddy/
 generated-images/
+
+# 本地部署/运行产物（补丁相关，不入库）
+/.stage/
+/stage/
+/data/
+/runtime/
+/.backup/
+/version.txt
+*.lnk
+.DS_Store

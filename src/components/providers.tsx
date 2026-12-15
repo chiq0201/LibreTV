@@ -9,6 +9,8 @@ import { GlobalDownloadManager } from './download-manager';
 import { useAppStore, hydrateLiveProbeResults } from '@/lib/store';
 import { api, STATUS_QUERY_KEY } from '@/lib/client-api';
 import { applyEnvPresets } from '@/lib/subscription-sync';
+import { startCloudSync } from '@/lib/cloud-sync';
+import { setHistoryLimit } from '@/lib/db';
 
 export function Providers({ children }: { children: ReactNode }) {
   const [queryClient] = useState(
@@ -40,7 +42,15 @@ export function Providers({ children }: { children: ReactNode }) {
         // 登录成功后由 AuthProvider 再调一次 applyEnvPresets 补齐（函数幂等）
         if (d) return applyEnvPresets(d);
       })
+      .then(() => {
+        // 补丁：按设置里的条数上限裁剪观看记录，并启动跨设备文件同步
+        setHistoryLimit(useAppStore.getState().historyLimit);
+        void startCloudSync();
+      })
       .catch(() => {});
+
+    // 补丁：设置里改「保留观看记录条数」后，本地裁剪阈值立即跟进
+    return useAppStore.subscribe((s) => setHistoryLimit(s.historyLimit));
   }, [queryClient]);
 
   return (

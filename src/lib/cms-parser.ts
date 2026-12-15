@@ -56,22 +56,35 @@ export function parseSearchList(
  * 部分源（如量子 lziapi、非凡 ffzy）第一条线路是网页中转页（…/share/xxx，不可播），
  * 真实 m3u8 在后面的线路里，因此优先取包含 m3u8 直链的线路；均无 m3u8 时回退第一条。
  */
-export function extractEpisodesFromPlayUrl(playUrl: string): string[] {
+export interface EpisodeEntry {
+  url: string;
+  /** 采集站给的分集名，如「20261121第1期」，未提供时为 undefined */
+  title?: string;
+}
+
+/** 提取分集地址与名称，线路选择规则与旧版一致（优先含 .m3u8 的线路） */
+export function extractEpisodeEntries(playUrl: string): EpisodeEntry[] {
   if (!playUrl) return [];
-  const groups = playUrl
+  const groups: EpisodeEntry[][] = playUrl
     .split('$$$')
     .map((group) =>
       group
         .split('#')
         .map((ep) => {
           const parts = ep.split('$');
-          return parts.length > 1 ? parts[1] : '';
+          const url = parts.length > 1 ? parts[1] : '';
+          const title = (parts[0] ?? '').trim();
+          return { url, title: title || undefined };
         })
-        .filter((url) => url.startsWith('http://') || url.startsWith('https://'))
+        .filter((e) => e.url.startsWith('http://') || e.url.startsWith('https://'))
     )
     .filter((eps) => eps.length > 0);
   if (groups.length === 0) return [];
-  return groups.find((eps) => eps.some((url) => url.includes('.m3u8'))) ?? groups[0];
+  return groups.find((eps) => eps.some((e) => e.url.includes('.m3u8'))) ?? groups[0];
+}
+
+export function extractEpisodesFromPlayUrl(playUrl: string): string[] {
+  return extractEpisodeEntries(playUrl).map((e) => e.url);
 }
 
 /** 从简介文本中兜底提取 m3u8 链接 */
@@ -92,12 +105,16 @@ export function parseDetail(
     throw new Error('获取到的详情内容无效');
   }
   const vod = d.list[0];
-  let episodes = extractEpisodesFromPlayUrl(String(vod.vod_play_url ?? ''));
+  const entries = extractEpisodeEntries(String(vod.vod_play_url ?? ''));
+  let episodes = entries.map((e) => e.url);
+  let episodeTitles: string[] = entries.map((e) => e.title ?? '');
   if (episodes.length === 0) {
     episodes = extractM3u8FromText(String(vod.vod_content ?? ''));
+    episodeTitles = [];
   }
   return {
     episodes,
+    ...(episodeTitles.some(Boolean) ? { episodeTitles } : {}),
     videoInfo: {
       title: str(vod.vod_name),
       cover: str(vod.vod_pic),

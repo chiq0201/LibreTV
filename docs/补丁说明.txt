@@ -1,0 +1,178 @@
+LibreTV 本地补丁说明：原理 / 改动点 / 在 macOS 上部署
+==========================================================
+适用：LibreTV v2.24.1 – v2.24.3（官方 main 分支源码）
+仓库：fork 到 chiq0201/LibreTV，本地 F:\code\LibreTV；
+      window 分支 = Windows 部署脚本，mac 分支 = macOS 部署脚本，src 补丁代码两分支一致。
+
+版本说明：本文所有文件名、函数名、代码锚点都以 v2.24.1 为准，
+2026-12-15 在 v2.24.3 上实测 28 项全部匹配（25 处替换 + 3 个新增文件），未做锚点改动。
+（package.json 的 version，App Router + Next 15 + zustand + Dexie）。
+换其他版本时按「使用说明.txt 第八节 2.4」的准则适配：接口契约、同步文件 schema、主键、
+合并规则、localStorage 键名、20 秒推送时序都不变，只把锚点搬到新版本的对应位置；
+不要换成别的实现方式，否则同名功能在多设备上会互相覆盖、效果不一致。
+补丁脚本：patch/apply-patch.mjs（幂等，可对同一份源码重复执行，已打过会显示「已打过」）
+构建部署：仓库根的 deploy.ps1（Windows）／deploy.sh（macOS）
+
+本机共两处补丁，互不依赖，可单独使用：
+  补丁一  分集列表显示采集站真实名称 + 垂直排列（改 5 个文件）
+  补丁二  跨设备同步：设置 / 观看记录 / 播放进度落成一个 JSON 文件（新增 3 个文件，改 4 个文件）
+
+
+一、补丁一：分集名与垂直排列
+--------------------------------------------------------
+现象：综艺、电视剧的分集按钮只有 1 2 3 4 5，选不到「第几期」。
+根因：采集接口 api.php?ac=detail 返回的 vod_play_url 形如
+        第1期$https://x/1.m3u8#第2期$https://x/2.m3u8
+      官方 cms-parser.ts 的 extractEpisodesFromPlayUrl 用 parts[1] 只取地址，
+      parts[0]（分集名）被丢掉；前端再用 realIndex + 1 渲染，所以只剩数字。
+      —— 换源、升级都无解，必须改代码。
+
+改动位置：
+1. src/lib/types.ts
+   VideoDetail 增加可选字段 episodeTitles?: string[]（与 episodes 一一对应）。
+2. src/lib/cms-parser.ts
+   新增 extractEpisodeEntries()：同时解析「名称」与「地址」，线路选择规则保持原样
+   （优先含 .m3u8 的线路）；extractEpisodesFromPlayUrl 改为复用它，旧调用不受影响。
+3. src/lib/cms-parser.ts（详情分支）
+   返回 episodeTitles；采集站没给名字时不下发该字段，前端回退「第 N 集」。
+4. src/components/detail-modal.tsx
+   grid-cols-4/5/7 改成 flex flex-col gap-1.5，按钮 w-full 左对齐、允许换行。
+5. src/app/watch/page.tsx（三处）
+   读取 episodeTitles；剧集列表改 flex-col；EpisodeButton 增加 label 参数显示全名。
+
+验证：GET /api/detail?id=174003&source=<源配置JSON>&baseUrl=<url>
+      返回 episodes 9 条、episodeTitles 9 条（20261121第1期 …）。
+
+
+二、补丁二：跨设备同步
+--------------------------------------------------------
+需求：换设备后配置、观看记录、播放进度都还在；数据放一个文件里，
+      用百度云同步这个文件即可多机一致；文件路径与「保留几条记录」在设置里改。
+
+为什么不能只改前端：浏览器不能直接写本地文件，必须由服务端（Next.js Route Handler）
+读写磁盘，所以是「前端定时推送 + 服务端合并落盘」的结构。
+
+数据流（三层）：
+  [IndexedDB / localStorage]
+        ↑↓  lib/cloud-sync.ts
+  [POST / GET /api/store]
+        ↑↓  app/api/store/route.ts
+  [一个 JSON 文件，路径可配置]
+
+新增文件（apply-patch 从 patch/files/ 整文件写入，升级后无需手工改）：
+1. src/app/api/store/route.ts   同步接口。GET 读配置与统计（?full=1 连数据一起返回）；
+   POST 三个动作：config（改路径/上限/开关）、save（合并写入）、trim（按上限裁剪）。
+   写盘用「临时文件 + rename」，避免百度云同步到半个文件。
+2. src/lib/cloud-sync.ts        客户端引擎。启动拉一次并合并；之后每 20 秒比对快照，
+   有变化就整体推送；页面隐藏/关闭再补推一次。首次合并到新设置时刷新一次页面。
+3. src/components/cloud-sync-panel.tsx  设置界面：开关、文件路径、「保留条数（历史 / 进度 / 搜索共用）」、
+   立即上传/立即拉取、文件状态与条目统计。
+
+改动位置：
+1. src/lib/db.ts
+   MAX_HISTORY 保持 100 作为默认值，新增运行时变量 historyLimit 与
+   setHistoryLimit() / getHistoryLimit()；upsertHistory 淘汰旧记录时改用 historyLimit。
+   （放 db 层是因为写入路径要用；db 反向 import store 会形成循环依赖。）
+2. src/lib/store.ts（三处）
+   AppSettings 增加 historyLimit: number；默认值 100；加入 partialize 持久化
+   —— 这样「保留条数」本身也会跟着同步文件走，多台设备一致。
+3. src/components/providers.tsx（三处）
+   rehydrate 之后 setHistoryLimit(设置值) 并 startCloudSync()；
+   订阅 store 变化，设置里改条数后本地裁剪阈值立即跟进。
+4. src/components/source-manager.tsx（四处）
+   设置抽屉「数据」分组新增二级标签「跨设备同步」，渲染 CloudSyncPanel。
+
+同步文件结构（schema 1）：
+  {
+    "name": "LibreTV-Sync", "schema": 1, "updatedAt": 1764650000000,
+    "settings":     { "state": { ...zustand 快照... }, "version": 9 },
+    "settingsMeta": { "adFilter": 1764650000000, ... },   // 每个设置项的最后修改时间
+    "history":      [ { id, sourceKey, vodId, title, episodeIndex, playbackPosition, duration, timestamp } ],
+    "progress":     [ { key, position, duration, updatedAt } ],
+    "searchHistory":[ { text, timestamp } ],
+    "deleted":      { "history": { "id": ts }, "progress": { "key": ts }, "searchHistory": { "text": ts } },
+    "cleared":      { "history": ts, "progress": ts, "searchHistory": ts }
+  }
+  后两项是「墓碑」：cleared 是整表清空的时间点，deleted 是单条删除的时间戳。
+  没有它们，纯并集合并会在下次拉取时把刚清空/刚删掉的记录又合并回来（这就是清空后刷新又出现的原因）。
+  墓碑同样受统一上限约束：每类最多保留「保留条数」那么多条（默认 100），且只留 90 天内的，过期自动修剪。
+
+合并规则（多设备写入不会互相抹掉条目）：
+- settings：按字段比 settingsMeta 时间戳，字段级「后写者胜」。A 机改过滤开关、B 机改
+  推荐源，两边都会保留；只有同一字段同时改才以最后写入的为准。
+- history：按 id（sourceKey_vodId）比 timestamp，新的胜；合并后按 timestamp 倒序截断到上限。
+- progress：按 key（sourceKey_vodId_episodeIndex）比 updatedAt，新的胜，同样截断到上限。
+- searchHistory：按 text 比 timestamp，新的胜，同样截断到上限。
+- 上限只有一个：设置里的「保留条数」（1–2000，默认 100）。观看历史、播放进度、搜索记录、
+  每类删除墓碑都用这个数；超出按时间丢更早的，因此文件不会无限增长。
+  代价要知道：进度是按「集」记的，一部 60 集的剧会占 60 条名额，看的长剧多了会挤掉更早的续播位置
+  （观看历史本身还在，重新点进去会从头定位）；墓碑被挤掉的老删除记录，如果别的设备还留着，
+  理论上可能被合并回来，但那条记录通常也已经掉出历史列表，实际影响很小。
+- 墓碑优先于条目：条目时间 <= cleared 或 <= 对应 deleted 时间的一律丢弃；
+  清空之后新产生的记录（时间晚于清空）会正常保留。
+- 拉取时不覆盖本机更新的条目（同样比时间戳），所以两台机器交替看剧不会倒退进度。
+
+文件大小：history / progress / searchHistory / 三类墓碑全部受同一个上限（设置里的「保留条数」）
+约束，正常情况下文件保持在几十 KB 到一两百 KB，不会随使用时间无限增长。
+
+删除怎么同步：db.ts 的 clearAllHistory / clearSearchHistory / removeHistory /
+removeSearchHistory 会在本地写完后向 window 广播 libretv-sync-change 事件，
+cloud-sync.ts 收到后立刻更新墓碑并推送（不等 20 秒的定时器）。撤销清空搜索时会
+重打时间戳并清掉清空标记，让恢复的条目时间晚于清空时间，避免又被墓碑抹掉。
+
+必须知道的限制：
+- 同步不是实时：改动后 20 秒内推送，切走/关闭页面会补推一次；两台机器同时看同一集时，
+  进度以最后写入的那台为准。
+- 只在登录后同步（/api/store 需要 ltv_session cookie）；未登录时静默失败，不影响本地使用。
+- 只同步「设置 + 观看记录 + 播放进度 + 搜索记录」。直播测活缓存、离线下载任务、
+  视频分片缓存仍留在各自设备。
+- 文件放在百度云同步目录时，两台机器要指向同一个文件；建议先在一台机器上传、等云同步完成，
+  再在另一台机器「立即拉取」，避免两边同时首次写入。
+
+
+三、在 macOS 上部署（仓库 mac 分支，一条命令）
+--------------------------------------------------------
+1. 装 Node 22：brew install node@22（Next 15 要求 >=18.18，实测 22 最稳）
+2. 取代码并切分支：
+     git clone https://github.com/chiq0201/LibreTV.git ~/code/LibreTV
+     cd ~/code/LibreTV && git checkout mac
+3. 构建 + 部署 + 启动：
+     ./deploy.sh
+   脚本做的事：npm ci（npmmirror）→ DOCKER_BUILD=1 npm run build →
+   组装 .next/standalone → 备份旧版到 ~/LibreTV/.backup/<时间戳> →
+   复制 server.js/.next/node_modules/public 到 ~/LibreTV → 从 deploy/macos 复制启动脚本 →
+   启动并探活 http://127.0.0.1:18888/api/status
+   首次可能被 Gatekeeper 拦：右键 deploy.sh / start.command → 打开，或 chmod +x。
+4. 日常启动：双击 ~/LibreTV/start.command（会在终端打印本机与局域网地址，关终端即停止）
+   停止：终端 Ctrl+C，或 ~/LibreTV/stop.sh
+5. 更新：cd ~/code/LibreTV && git pull && ./deploy.sh
+6. 跨设备同步：设置 → 数据 → 跨设备同步，文件路径填 mac 上的同步目录，例如
+     /Users/你的用户名/BaiduSyncdisk/LibreTV/libretv-sync.json
+   Windows 那台填 D:\BaiduSyncdisk\LibreTV\libretv-sync.json（指向同一个云文件）。
+   首次启用会自动建文件并上传当前数据；另一台点「立即拉取」再刷新。
+
+mac 与 Windows 的差异只有三处：路径写法、启动脚本（.command 代替 .bat）、
+Node 来源（brew 的 node 代替内置 runtime/node）。补丁代码本身跨平台，无平台判断，
+所以两个分支的 src/ 完全一致，只有 deploy/ 下的脚本不同。
+
+
+四、官方发新版后怎么继续用补丁
+--------------------------------------------------------
+1. 下载新版源码（codeload.github.com/LibreSpark/LibreTV/tar.gz/refs/heads/main 可直接下）。
+2. 把 patch 目录整个复制到新源码同级或任意位置（含 files/ 子目录）。
+3. 执行 node patch/apply-patch.mjs <新源码目录>
+   - 22 项全部「完成」→ 直接编译部署；
+   - 出现「不匹配」→ 打开该文件对照补丁里的 from/to 手工合并（通常是官方重构了同一段代码）。
+4. 编译部署：提交到仓库分支后，Windows 跑 pwsh -File deploy.ps1；mac 跑 ./deploy.sh。
+5. 部署后自检：
+   - /api/status 返回 200，版本号为新版；
+   - /api/detail?v=... 有 episodeTitles；播放页分集是竖排全名；
+   - 设置里有「跨设备同步」，上传后数据文件 mtime 变化。
+
+
+五、卸载补丁
+--------------------------------------------------------
+补丁只改源码与新增文件，运行期无注册表/系统改动：
+- 恢复官方行为：用未打补丁的源码重新编译部署（build-deploy.ps1 会把旧产物备份到 .backup/）；
+- 关掉同步：设置里关闭开关即可，数据文件可保留（换回官方版后该文件不再被读写）；
+- 彻底清理：删除 patch 目录、data/sync-config.json、数据文件与 .backup 目录。
