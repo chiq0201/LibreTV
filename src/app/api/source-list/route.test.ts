@@ -178,7 +178,6 @@ describe('GET /api/source-list', () => {
     const data = await readJson(res);
 
     expect(res.status).toBe(400);
-    // 入口解析会先尝试把网页当导航页展开，展开不到才报错（错误文案比原来更具体）
-    expect(data.error).toContain('网页');
+    expect(data.error).toBe('订阅内容不是合法的 JSON');
   });
 });

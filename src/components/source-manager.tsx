@@ -323,7 +323,7 @@ function VodSourcesPanel() {
         <EmptyState
           icon="link"
           title="还没有添加任何点播源"
-          description="添加一个 Apple CMS 采集站 API 即可开始搜索影片；也可到「数据源订阅」一次导入点播源与直播源（支持影视仓/TVBOX 多仓），网盘文件在「网盘」里授权"
+          description="添加一个 Apple CMS 采集站 API 即可开始搜索影片；也可到「数据源订阅」一次导入点播源与直播源，网盘文件在「网盘」里授权"
           action={
             <button className="btn-primary btn-sm" onClick={() => setEditing('__new__')}>
               添加第一个点播源
@@ -1181,7 +1181,7 @@ function SourceSubscriptions() {
       <div className="flex gap-2 mb-2">
         <input
           className="input flex-1 min-w-0"
-          placeholder="订阅地址（LibreTV 源列表 / TVBOX 单仓 / 多仓 JSON / 影视仓「接口」入口页）"
+          placeholder="订阅地址（LibreTV 源列表 JSON / TVBOX 单仓 JSON）"
           value={subUrl}
           onChange={(e) => setSubUrl(e.target.value)}
           onKeyDown={(e) => {
@@ -1198,10 +1198,8 @@ function SourceSubscriptions() {
       </div>
       {store.subscriptions.length === 0 ? (
         <p className="text-xs text-faint">
-          一份订阅可同时下发点播源与直播源，支持 LibreTV 源列表、TVBOX 单仓配置与影视仓多仓（urls / storeHouse
-          形式的子仓列表，展开后源名带子仓前缀，最多 8 个子仓；仅导入可直接使用的接口，Spider 类站点自动跳过）；
-          也可以直接粘影视仓客户端的「接口」入口地址（如 http://xxx/tv）：会带着 TVBOX 身份请求，返回网页时自动从里面挑出配置地址再试。
-          若对方只返回图片（加密接口，需 TVBOX / 影视仓 客户端解密），网页端取不到源，会明确报错。
+          一份订阅可同时下发点播源与直播源，支持 LibreTV 源列表与 TVBOX 单仓配置（顶层为 sites / lives 的 JSON）；
+          仅导入网页端能直接调用的接口（type=1 的 CMS 接口与 M3U 直播），Spider 类站点、XML 接口会自动跳过并在结果里说明条数；
           「导出数据源」生成 LibreTV 订阅 JSON；「导出 TVBox」生成 TVBox 可直接使用的订阅 JSON。
         </p>
       ) : (

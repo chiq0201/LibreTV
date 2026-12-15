@@ -56,7 +56,6 @@ const SKIP_REASON_LABELS: Record<SubscriptionSkipReason, string> = {
   nonM3uLive: '非 M3U 直播',
   disabled: '已停用',
   invalidUrl: '地址不可用',
-  warehouse: '子仓不可用',
 };
 
 /** 固定展示顺序，避免同类统计在不同配置下提示文案抖动 */
@@ -67,7 +66,6 @@ const SKIP_REASON_ORDER: SubscriptionSkipReason[] = [
   'nonM3uLive',
   'disabled',
   'invalidUrl',
-  'warehouse',
 ];
 
 interface SkipCounter {
@@ -307,150 +305,6 @@ export function parseSourceCatalogPayload(json: unknown): SourceListPayload {
       skipped: skipped.count,
       skippedByReason: skipped.byReason,
       skippedSamples: skipped.samples.length > 0 ? skipped.samples : undefined,
-      truncated,
-    },
-  };
-}
-
-/**
- * 多仓（影视仓 / TVBOX 多仓接口）识别：顶层只给出「若干个子仓地址」，本身不含 sites/lives。
- *
- * 兼容三种常见写法：
- * 1. `{"urls": [{"url":"https://a.com/a.json","name":"甲仓"}, ...]}`（TVBOX 标准多仓）；
- * 2. `{"storeHouse": ["https://a.com/a.json", ...]}`（影视仓常见，值也可以是单个字符串）；
- * 3. 裸数组，元素全是 http(s) 字符串（一层多仓经常只给一串地址）。
- *
- * 只做结构识别与地址归一化，不展开、不校验公网可达（由调用方按单仓同款流程拉取）。
- * 名称缺省时用主机名兜底，展开后作为源名前缀，便于在源列表里区分来自哪个仓。
- */
-export interface WarehouseRef {
-  url: string;
-  name?: string;
-}
-
-/** 多仓字段名：不同客户端/发布者的叫法不统一，一并识别 */
-const WAREHOUSE_KEYS = ['urls', 'storeHouse', 'storehouse', 'warehouses', 'subscriptions', 'repos'] as const;
-
-function isStringArray(json: unknown): string[] | null {
-  if (!Array.isArray(json) || json.length === 0) return null;
-  if (!json.every((item) => typeof item === 'string')) return null;
-  return json as string[];
-}
-
-function collectWarehouseRefs(raw: unknown, out: WarehouseRef[], seen: Set<string>): void {
-  const list = Array.isArray(raw) ? raw : [raw];
-  for (const item of list) {
-    let url: string | undefined;
-    let name: string | undefined;
-    if (typeof item === 'string') {
-      url = normalizeUrl(item, true);
-    } else if (item && typeof item === 'object') {
-      const entry = item as Record<string, unknown>;
-      // 元素字段：TVBOX 用 url，少数配置写成 api / ext
-      url = normalizeUrl(entry.url, true) ?? normalizeUrl(entry.api, true) ?? normalizeUrl(entry.ext, true);
-      name = optionalString(entry.name);
-    }
-    if (!url || seen.has(url)) continue;
-    seen.add(url);
-    out.push({ url, name: name || hostnameOf(url) });
-  }
-}
-
-export function parseWarehouseRefs(json: unknown): WarehouseRef[] | null {
-  const refs: WarehouseRef[] = [];
-  const seen = new Set<string>();
-
-  // 裸字符串数组：视为一组子仓地址；对象裸数组交给 LibreTV/接口目录的解析器判型
-  const bareList = isStringArray(json);
-  if (bareList) {
-    collectWarehouseRefs(bareList, refs, seen);
-    return refs.length > 0 ? refs : null;
-  }
-
-  if (!json || typeof json !== 'object' || Array.isArray(json)) return null;
-  const record = json as Record<string, unknown>;
-  // 已含 sites/lives 的是单仓：交给 parseTvboxPayload，不能当成多仓再展开
-  if (Array.isArray(record.sites) || Array.isArray(record.lives)) return null;
-
-  for (const key of WAREHOUSE_KEYS) {
-    if (record[key] === undefined) continue;
-    collectWarehouseRefs(record[key], refs, seen);
-  }
-  return refs.length > 0 ? refs : null;
-}
-
-/** 多仓载荷判别（供调用方在解析前分流） */
-export function isWarehousePayload(json: unknown): boolean {
-  return parseWarehouseRefs(json) !== null;
-}
-
-/**
- * 合并多个子仓的解析结果：源名加「子仓名·」前缀，按地址去重，总量仍受单仓上限约束。
- * `failures` 是拉取失败的子仓（名称或地址），计入 stats.warehouse 跳过数。
- */
-export function mergeWarehousePayloads(
-  parts: { name?: string; payload: SourceListPayload }[],
-  failures: string[] = []
-): SourceListPayload {
-  const sources: SourceListPayload['sources'] = [];
-  const liveSources: SourceListPayload['liveSources'] = [];
-  const seenVod = new Set<string>();
-  const seenLive = new Set<string>();
-  let skipped = 0;
-  const skippedByReason: Partial<Record<SubscriptionSkipReason, number>> = {};
-  const samples: string[] = [];
-  let truncated = 0;
-
-  const addSkipped = (reason: SubscriptionSkipReason, count: number) => {
-    if (count <= 0) return;
-    skipped += count;
-    skippedByReason[reason] = (skippedByReason[reason] ?? 0) + count;
-  };
-
-  for (const part of parts) {
-    const prefix = part.name ? `${part.name}·` : '';
-    for (const s of part.payload.sources) {
-      if (seenVod.has(s.url)) continue;
-      if (sources.length >= MAX_VOD_SOURCES) {
-        truncated += 1;
-        continue;
-      }
-      seenVod.add(s.url);
-      sources.push({ ...s, name: `${prefix}${s.name}` });
-    }
-    for (const s of part.payload.liveSources) {
-      if (seenLive.has(s.url)) continue;
-      if (liveSources.length >= MAX_LIVE_SOURCES) {
-        truncated += 1;
-        continue;
-      }
-      seenLive.add(s.url);
-      liveSources.push({ ...s, name: `${prefix}${s.name}` });
-    }
-    // 子仓内部的跳过/截断原样累加，用户看到的仍是「总共跳过了多少」
-    addSkipped('spider', part.payload.stats?.skippedByReason.spider ?? 0);
-    addSkipped('xml', part.payload.stats?.skippedByReason.xml ?? 0);
-    addSkipped('unsearchable', part.payload.stats?.skippedByReason.unsearchable ?? 0);
-    addSkipped('nonM3uLive', part.payload.stats?.skippedByReason.nonM3uLive ?? 0);
-    addSkipped('disabled', part.payload.stats?.skippedByReason.disabled ?? 0);
-    addSkipped('invalidUrl', part.payload.stats?.skippedByReason.invalidUrl ?? 0);
-    addSkipped('warehouse', part.payload.stats?.skippedByReason.warehouse ?? 0);
-    truncated += part.payload.stats?.truncated ?? 0;
-  }
-
-  addSkipped('warehouse', failures.length);
-  for (const f of failures) {
-    if (samples.length < SKIPPED_SAMPLE_LIMIT) samples.push(f);
-  }
-
-  return {
-    sources,
-    liveSources,
-    stats: {
-      format: 'tvbox-multi',
-      skipped,
-      skippedByReason,
-      skippedSamples: samples.length > 0 ? samples : undefined,
       truncated,
     },
   };
