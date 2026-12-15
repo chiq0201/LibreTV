@@ -1,394 +1,117 @@
-LibreTV 本地版 使用说明
-========================
+LibreTV 本地版 使用说明（macOS）
+================================
 
-版本：2.24.3（GitHub chiq0201/LibreTV，window 分支）+ 本地补丁（分集名 / 跨设备同步）
-安装位置：D:\app\LibreTV（程序产物由仓库 deploy.ps1 编译部署）
-仓库位置：F:\code\LibreTV，远程 https://github.com/chiq0201/LibreTV.git
+版本：2.24.3（GitHub chiq0201/LibreTV，mac 分支）+ 本地补丁（分集名 / 跨设备同步）
+安装位置：~/LibreTV（程序产物由仓库 deploy.sh 编译部署）
+仓库位置：~/code/LibreTV，远程 https://github.com/chiq0201/LibreTV.git
 访问地址：http://127.0.0.1:18888/
 访问密码：11223344
 
 〇、代码从哪来、怎么更新
-- 上游官方：LibreSpark/LibreTV；本人 fork：chiq0201/LibreTV，本地 F:\code\LibreTV。
+- 上游官方：LibreSpark/LibreTV；本人 fork：chiq0201/LibreTV。
 - 两个长期分支，只差「平台相关文件」，src 里的补丁代码完全一致：
-    window  本机（Windows）：deploy/windows 下的 ps1/bat 启动脚本 + deploy.ps1 构建部署
-    mac     Mac 那台：deploy/macos 下的 .command 启动脚本 + deploy.sh 构建部署
-- 本地跑的程序不是手工改出来的：F:\code\LibreTV 里 git pull → pwsh -File deploy.ps1，
-  编译后把产物推到 D:\app\LibreTV 并重启服务，桌面快捷方式不用动。
-- 补丁已提交在仓库里（patch/ 目录保留，用于官方再发新版时重新打补丁）；
-  下面文档里写「2.24.1」的锚点，对 2.24.3 同样适用，28 项全部匹配通过（2026-12-15 验证）。
+    window  另一台 Windows：deploy/windows 下的 ps1/bat + deploy.ps1
+    mac     这台 Mac：deploy/macos 下的 .command/.sh + deploy.sh
+- 本机跑的不是手工改出来的产物：仓库里 git pull → ./deploy.sh，
+  编译后推到 ~/LibreTV 并重启；桌面的启动方式不用变。
+- patch/ 目录保留补丁包，官方再发新版时可用它重新打补丁；
+  docs/ 里两份文档写「2.24.1」的锚点，对 2.24.3 同样适用（28 项全部匹配，2026-12-15 验证）。
 
-一、启动与停止
-- 启动：双击桌面「LibreTV」，浏览器自动打开站点。
-- 停止：任务栏里标题为「next-server (v15.5.26)」的窗口，点关闭即可，进程一起退出。
+一、首次部署 / 日常更新
+1. 装 Node 22：brew install node@22
+2. 取代码：
+     mkdir -p ~/code && cd ~/code
+     git clone https://github.com/chiq0201/LibreTV.git
+     cd LibreTV && git checkout mac
+3. 构建 + 部署 + 启动：
+     ./deploy.sh
+   （依赖没变时用 ./deploy.sh -s 跳过 npm ci，快一半）
+   首次被 Gatekeeper 拦：右键 deploy.sh → 打开，或在「系统设置 → 隐私与安全性」里放行。
+4. 以后更新：cd ~/code/LibreTV && git pull && ./deploy.sh
 
-启动后那个窗口会打印本次可用的地址，例如：
+二、启动与停止
+- 启动：双击 ~/LibreTV/start.command（或在终端里 ./start.command），浏览器打开 http://127.0.0.1:18888/
+- 启动后终端会打印两条地址：
+      本机       http://127.0.0.1:18888/
+      局域网     http://192.168.x.x:18888/
+  手机/平板连同一个路由器，用「局域网」那条；换网络后 IP 会变，重开一次看新地址。
+- 停止：在该终端按 Ctrl+C，或运行 ~/LibreTV/stop.sh（只杀占用 18888 的进程）。
+- macOS 没有 Windows 那种入站防火墙拦端口的问题；如果手机打不开，先检查是否同一个 Wi-Fi、
+  路由器有没有开「AP 隔离 / 访客网络」。
+- 提醒：明文 HTTP + 一个共享密码，只适合家里局域网；别在路由器上把 18888 映射到公网，
+  密码别用 11223344 这种，改 start.command 里的 PASSWORD。
 
-    本机       http://127.0.0.1:18888/
-    局域网     http://192.168.8.199:18888/
-
-本机地址自己用；平板、手机、另一台电脑连同一个路由器时，用「局域网」那条。
-换网络后 IP 会变（家里一般是 192.168.x.x），重新开一次看窗口里打印的新地址即可。
-
-局域网访问的前提（都做过了，换设备/换电脑时照做）：
-1. start.ps1 里 HOSTNAME 是 0.0.0.0（不是 127.0.0.1），这样才监听所有网卡。
-2. Windows 防火墙放行 TCP 18888。脚本是「开启局域网访问.ps1」，右键以管理员身份运行；
-   或手动执行：netsh advfirewall firewall add rule name="LibreTV 18888" dir=in action=allow protocol=TCP localport=18888
-3. 平板和电脑在同一网段；如果路由器开了「AP 隔离/访客网络」，设备之间互相访问会被挡。
-
-注意：这是明文 HTTP + 一个共享密码，只适合在家里局域网用。不要在路由器上把这个端口
-映射到公网；密码最好别用 11223344 这种，改成强一点的（改 start.ps1 的 PASSWORD）。
-
-二、本版与官方版的区别（补丁）
+三、本版与官方版的区别（补丁）
 1. 剧集/综艺列表垂直排列，按钮直接显示采集站给的真实分集名，
-   例如「20261121第1期」「第20261019期直播回放」，不再是 1 2 3 4 5。
-   源没给名字的才回退「第 N 集」。详情弹窗与播放页两处都改了，正序/倒序仍可用。
-2. 跨设备同步（新增）：设置、观看记录、播放进度、搜索记录写入一个 JSON 文件，
-   多台设备指向同一个被百度云同步的文件即可一致；可在设置里改文件路径与「保留条数」。
-   这个条数是统一上限，同时管历史/进度/搜索/删除标记，文件不会无限变大。
-3. 清空历史、清空搜索、单条删除都会同步到文件（带删除标记），不会出现「清完刷新又回来」。
+   例如「20261121第1期」「第20261019期直播回放」，不再是 1 2 3 4 5；
+   源没给名字才回退「第 N 集」。详情弹窗与播放页两处都改了，正序/倒序仍可用。
+2. 跨设备同步（新增）：设置、观看记录、播放进度、搜索记录写进一个 JSON 文件，
+   多台设备指向同一个被网盘同步的文件即可一致；文件路径与「保留条数」在设置里改。
+3. 清空历史、清空搜索、单条删除都会同步（带删除标记），不会「清完刷新又回来」。
 4. 其余功能（搜索、测速、跳过片头、观看记录、下载）保持官方行为。
 
-详细原理、改动清单、macOS 部署与升级后如何复用补丁，见同目录的「补丁说明.txt」。
+原理、逐处改动、升级后怎么复用补丁，见同目录「补丁说明.txt」。
 
-三、跨设备同步怎么用（新功能）
+四、跨设备同步怎么用
 路径：设置 → 数据 → 跨设备同步
 
 1. 打开「启用文件同步」。
-2. 数据文件位置填绝对路径。放在百度云同步文件夹里即可多机共用，例如
-   D:\BaiduSyncdisk\LibreTV\libretv-sync.json
-   目录不存在会自动创建；不填则用默认的 D:\app\LibreTV\data\libretv-sync.json。
-3. 保留条数默认 100，可改（1–2000）。这是**统一上限**：观看历史、播放进度、搜索记录、
-   每类删除标记都用这个数，超出按时间删掉更早的；所以文件不会越用越大（正常几十 KB 到一两百 KB）。
-   注意进度是按「集」记的，一部 60 集的剧会占 60 条名额。这个条数本身也跟着设置一起同步。
+2. 数据文件位置填绝对路径，放网盘同步目录即可多机共用，例如
+     /Users/你的用户名/BaiduSyncdisk/LibreTV/libretv-sync.json
+   Windows 那台填 D:\BaiduSyncdisk\LibreTV\libretv-sync.json（指向同一个云文件）。
+   目录不存在会自动创建。
+3. 保留条数默认 100（1–2000）。这是统一上限：观看历史、播放进度、搜索记录、
+   每类删除标记都用这个数，超出按时间删更早的，所以文件不会越用越大。
+   注意进度按「集」记，一部 60 集的剧会占 60 条名额。
 4. 点「保存设置」，会立刻把本机现有数据写进文件。
-5. 另一台设备（含 mac）填同一个文件路径（各自机器上的路径写法），保存后点「立即拉取」，刷新即可。
+5. 另一台设备填同一个文件路径（各自机器上的写法），保存后点「立即拉取」，刷新即可。
+   两台机器的「保留条数」设成同一个值，两边裁剪口径才一致。
 
-写入时机：数据变动后 20 秒内自动推送，切走或关闭页面再补一次。
-清空观看历史、清空搜索记录、删单条，都会立刻推送一次（带删除标记），不会出现「清空后刷新又回来」。
-首次在新设备上拉到不同的设置时，页面会自动刷新一次让设置生效。
-必须登录（输密码）后才会同步；没登录时静默跳过，不影响本地使用。
+写入时机：数据变动后 20 秒内自动推送，切走/关闭页面再补一次；删除会立刻推送。
+必须登录（输密码）后才同步；没登录时静默跳过，不影响本地使用。
+不同步的东西：直播测活缓存、离线下载任务、视频分片缓存（留在各自设备）。
 
-不同步的东西：直播测活缓存、离线下载任务、视频分片缓存——这些留在各自设备。
-
-四、已配置的源
+五、已配置的源
 点播源 16 个（实测能搜到片、能播）：
   最大资源、暴风资源、艾旦影视、金鹰点播、U酷影视、红牛资源、豪华资源、
   非凡资源、优质资源、魔都动漫、魔都资源、猫眼资源、360资源、百度云资源、
   无尽资源、淘片资源
 
-点播源不是越多越好：本站搜索走的是苹果CMS 的 ac=videolist&wd= 接口，
-有些站只给 ac=list 列表、不给搜索（返回「暂不支持搜索」），有些套了 Cloudflare
-人机验证（直接 403）。这两类加进来只会让每次搜索多等一个超时，所以只留能搜能播的。
-以后想自己加：先用浏览器打开「源地址 + ?ac=videolist&wd=生万物&pg=1」，
+点播源不是越多越好：本站搜索走苹果 CMS 的 ac=videolist&wd= 接口，
+只给 ac=list 的站、或套了 Cloudflare 人机验证的站，加进来只会让每次搜索多等一次超时。
+以后想自己加：浏览器打开「源地址 + ?ac=videolist&wd=生万物&pg=1」，
 能看到 {"list":[...]} 且 vod_play_url 里有 .m3u8 才算可用。
 
 直播源 5 组：
-  央视+卫视(精选)  588 个频道，央视 1–17、各省卫视、体育/影视等，按名称去重，
-                   分「央视频道 / 卫视频道 / 体育频道 …」分组，中文名
-  央视卫视(IPv6)   82 个频道，含 CCTV-1综合…CCTV-17、各省卫视（中文名）
-  国内电视         152 个频道（IPTV-org，名字多为英文）
+  央视+卫视(精选)  本地文件 public/live-cn.m3u（央视 1–17、各省卫视、体育/影视等，
+                   按频道名去重，中文名分组），由 refresh-live.sh 从开源项目
+                   Guovin/iptv-api 的每日列表生成，普通宽带 IPv4 就能播
+  央视卫视(IPv6)   fanmingming 的 IPv6 列表，需要本机有公网 IPv6（240e 开头）
+  国内电视         152 个频道（IPTV-org，名字多为英文，CCTV 多为境外重推流，常常播不了）
   香港频道         18 个
   台湾频道         33 个
 
-关于央视：IPTV-org 那份「国内电视」里其实有 CCTV 条目，但用的是境外重推流，
-大多数被墙或已失效，程序探活后就沉底了，看起来像「只有国外台」。
-所以现在有两份国内维护的列表：
-- 「央视+卫视(精选)」是本地文件 public\live-cn.m3u，由 refresh-live.ps1 从开源项目
-  Guovin/iptv-api 的每日更新列表里抓下来、按频道名去重生成的，IPv4 就能播，不依赖 IPv6。
-  上游更新后想刷新：右键运行 D:\app\LibreTV\refresh-live.ps1（大约十几秒），
-  完了刷新网页即可，源地址不变、不用重启服务。个别频道首条线路失效的话，
-  用页面上的「测活」筛一下，或换另一组源试试。
-- 「央视卫视(IPv6)」是 fanmingming 的 IPv6 列表，需要本机有公网 IPv6（240e 开头）。
+刷新精选直播列表（源失效了再做）：
+  cd ~/LibreTV && ./refresh-live.sh
+  完了刷新网页即可，不用重启服务；脚本会把结果同步回仓库 public/（记得 git commit）。
 
-另外 IPTV 源本来就不稳定，个别频道打不开是常态，源站修了就好。
+六、配置在哪改（~/LibreTV/start.command）
+  PASSWORD              访问密码
+  PORT                  端口（当前 18888）
+  DEFAULT_SOURCES       点播源 JSON
+  DEFAULT_LIVE_SOURCES  直播源 JSON
+  LIVE_ALLOW_PRIVATE    1 = 允许直播源用本机地址（本地精选列表要用）
+  HOSTNAME              0.0.0.0 = 本机+局域网；127.0.0.1 = 只有本机
+改完关掉终端再双击 start.command 才生效。
+注意：改的是安装目录里的副本，仓库里 deploy/macos/start.command 也要同步改，否则下次部署会被覆盖。
 
-五、配置在哪改（D:\app\LibreTV\start.ps1）
-  $env:PASSWORD              访问密码
-  $port                      端口（当前 18888）
-  $env:DEFAULT_SOURCES       点播源 JSON
-  $env:DEFAULT_LIVE_SOURCES  直播源 JSON
-  $env:LIVE_ALLOW_PRIVATE    '1' 表示允许直播源使用本机地址（本地精选列表要用），
-                             改成 0 或删掉这行，本地那份 127.0.0.1 的源就会报「仅支持公网」
-  $env:HOSTNAME              '0.0.0.0' = 本机+局域网都能访问；'127.0.0.1' = 只有本机能访问
-改完必须关掉 next-server 窗口再双击快捷方式才生效。
+七、数据与备份
+- 浏览器本地仍有完整副本（IndexedDB + localStorage），同步文件只是「跨设备的副本」。
+- 每次部署旧版本自动挪到 ~/LibreTV/.backup/<时间戳>，确认新版正常后可手动删除。
+- 同步数据文件在网盘里会被版本化，误删可从网盘历史版本恢复。
+- 官方新版本号可在 https://github.com/LibreSpark/LibreTV/releases 查看；
+  fork 的新版本用 git pull 拉。
 
-顺带说明：真正启动 node 的是同目录的 serve.ps1（负责打印可用地址，再拉 node）。
-start.ps1 只做环境变量和拉起窗口。想改打印内容就改 serve.ps1。
-
-六、数据与备份
-- 浏览器本地仍有完整副本（IndexedDB + localStorage），同步文件是「跨设备的副本」。
-- 每次编译部署，旧版本自动备份到 D:\app\LibreTV\.backup\<时间戳>，确认新版正常后可手动删除。
-- 同步数据文件在百度云里会被版本化，误删可从网盘历史版本恢复。
-- 官方新版本号可在 https://github.com/LibreSpark/LibreTV/releases 查看。
-
-七、卸载
-关掉服务窗口，删除 D:\app\LibreTV 与桌面快捷方式即可，无注册表残留。
-若开了同步，记得把百度云里的 libretv-sync.json 一起处理（保留或删除）。
-
-
-八、换设备时，把下面【】里的整段发给豆包
-（这段是「一句话复刻当前全部效果」的完整需求，路径按新设备实际改；mac 的写法见补丁说明第三节）
-
-版本说明：本节指令与代码锚点对应 LibreTV v2.24.1（package.json 的 version 为 2.24.1，
-App Router + Next 15 + zustand + Dexie）。其他版本可以参考这里的改动逻辑照搬：
-接口契约、同步文件 schema、主键、合并规则、localStorage 键名、20 秒推送时序都保持不变，
-只把文件与代码锚点搬到新版本的对应位置；具体差异与适配办法见 2.4。
-
-【
-帮我在当前这台机器上部署 LibreTV 自建影视站，效果要和我另一台机器上已有的部署完全一致。
-按下面清单做，做完逐条自检并把结果报给我。如果我这台是 macOS，把 Windows 路径换成对应的 ~/LibreTV 写法。
-
-版本基线：本指令的文件名、函数名、代码锚点全部基于 LibreTV v2.24.1
-（GitHub LibreSpark/LibreTV，package.json 里 version 为 2.24.1，App Router + Next 15 + zustand + Dexie）。
-装之前先确认版本：看 package.json 的 version，或部署后看 /api/status 返回的 version。
-版本不同也能装，但要按 2.4 的准则把这套逻辑搬到对应版本的代码结构上，别改语义。
-
-0. 前置（决定后面能不能省事）
-   - 先把旧机器 D:\app\LibreTV 下的 patch 目录、使用说明.txt、补丁说明.txt 一起拷到新机器的安装目录。
-     有 patch 就直接跑 apply-patch.mjs（28 项），不用重写代码；确实没有补丁包，才按第二节从零改。
-   - 新机器装 Node 22；npm 用 https://registry.npmmirror.com；构建前设 DOCKER_BUILD=1，
-     再 npm run build（不设这个变量，Next 不一定产出 standalone，后面复制 .next 会缺文件）。
-   - 两台机器都开系统自动对时。合并全靠时间戳，机器时间偏差大就会把新记录判成旧的。
-   - 两台机器的「保留条数」设成同一个值（默认 100），否则两边裁剪口径不同，记录会来回抖。
-
-一、安装与运行
-1. 源码用 GitHub 的 LibreSpark/LibreTV v2.24.1（源码，不是 standalone 包），构建成 Next.js standalone 运行。
-   构建顺序：npm install --registry=https://registry.npmmirror.com → DOCKER_BUILD=1 npm run build →
-   取 .next/standalone 下的 server.js + .next + public + node_modules 放进安装目录。
-2. 安装目录：Windows 用 D:\app\LibreTV，macOS 用 ~/LibreTV，所有东西都放这个目录里。
-3. 端口用 18888（刻意避开开发常用端口）；HOSTNAME 用 0.0.0.0（本机 + 局域网都能访问），
-   只用本机就改 127.0.0.1；访问密码 11223344。同时要放行防火墙 TCP 18888，
-   否则平板/手机连不上（连上了打不开页面，就是这条没做）。
-4. 桌面放一个启动快捷方式（Windows 是 .lnk 指向 启动LibreTV.bat，mac 是 .command），双击启动并自动打开浏览器。
-   mac 上还要 chmod +x 该 .command；首次运行被 Gatekeeper 拦就右键→打开。
-   不要做「停止」快捷方式——Windows 停服直接关掉标题为 next-server (v15.5.26) 的窗口，端口立刻释放；
-   mac 上在启动它的终端按 Ctrl+C，或 pkill -f next-server。
-5. 运行时用 Node 22（Next 15 跑不了 Node 14）。Windows 可以把便携版 Node 放 LibreTV\runtime\node，启动脚本里把 PATH 指过去。
-6. 环境变量写在启动脚本里，不要依赖系统环境：PASSWORD=11223344、PORT=18888、HOSTNAME=0.0.0.0、
-   DEFAULT_SOURCES（点播源 JSON）、DEFAULT_LIVE_SOURCES（直播源 JSON）、
-   LIVE_ALLOW_PRIVATE=1（本地精选直播列表是 127.0.0.1 地址，不开这个会被 SSRF 校验挡掉）。
-   启动窗口要打印「本机 / 局域网」两条地址：Windows 用 serve.ps1 包一层（先打印 IP 再拉 node），
-   mac 上在启动脚本里 echo 一遍 ifconfig 取到的 IP 即可。
-7. 做 favicon/app.ico，快捷方式用这个图标。
-
-二、两个补丁的精确实现（有补丁包就优先复用；没补丁包就严格按下面细节重做，
-    不要另想实现方案——同样的需求换种实现，最终效果会不一致）
-
-2.1 补丁一：分集真实名称 + 垂直排列（改 5 个文件，只增不改语义）
-根因：vod_play_url 形如「第1期$https://x/1.m3u8#第2期$https://x/2.m3u8」，
-      官方 extractEpisodesFromPlayUrl 只取 parts[1]（地址），parts[0]（名字）被丢弃；
-      前端再用 realIndex + 1 渲染，所以只剩数字。换源、升级都无解，必须改代码。
-逐处改法：
-1) src/lib/types.ts：VideoDetail 增加 `episodeTitles?: string[]`（与 episodes 一一对应，可选）。
-2) src/lib/cms-parser.ts：新增
-     interface EpisodeEntry { url: string; title?: string }
-     function extractEpisodeEntries(playUrl: string): EpisodeEntry[]
-   解析顺序：按 '$$$' 切线路 → 每条按 '#' 切集 → 每集按 '$' 切，parts[0].trim() 作名字（空则 undefined），
-   parts[1] 作地址，只保留 http(s)；丢掉空线路；选线规则保持原样（优先含 .m3u8 的线路，否则第 0 条）。
-   原 extractEpisodesFromPlayUrl 改成 extractEpisodeEntries(playUrl).map(e => e.url)，旧调用方零改动。
-3) src/lib/cms-parser.ts 详情分支：用 entries 同时得到 episodes 和 episodeTitles；
-   episodes 为空回退 extractM3u8FromText 时 episodeTitles 置空数组；
-   仅当 episodeTitles.some(Boolean) 才在返回值里带该字段（源没名字就不下发，前端走回退）。
-4) src/components/detail-modal.tsx：剧集容器 grid-cols-4/5/7 → `flex flex-col gap-1.5`（保留 max-h/滚动）；
-   按钮 → `btn-ghost btn-sm !px-3 w-full justify-start text-left whitespace-normal break-words leading-snug`；
-   文案 label = detail.episodeTitles?.[realIndex] || `第 ${realIndex + 1} 集`，并加 title={label}；
-   正序/倒序（reversed）换算逻辑不动。
-5) src/app/watch/page.tsx 三处：
-   - 读取 episodeTitles（useMemo，取自 detailQuery.data?.episodeTitles ?? []）
-   - 剧集容器 grid-cols-6/8/4 → `flex flex-col gap-1`，把 label 传给按钮
-   - EpisodeButton 增加 label?: string，text = label || `第 ${index + 1} 集`，按钮样式同 4)，保留 active 时 scrollIntoView
-验收：/api/detail 的 episodeTitles 与 episodes 等长且为中文名；源不带名字时页面回退「第 N 集」。
-
-2.2 补丁二：跨设备同步（新增 3 个文件 + 改 4 个文件）
-总体结构（不要改成前端直连网盘、也不要改成纯导出导入）：
-  IndexedDB / localStorage ↔ lib/cloud-sync.ts ↔ /api/store ↔ 一个 JSON 文件
-原因：浏览器不能直接写本地文件，落盘必须由 Next Route Handler 完成；两平台共用同一份文件格式。
-
-A. 新增 src/app/api/store/route.ts（接口契约固定）
-   - 配置存 <安装目录>/data/sync-config.json：{ enabled, filePath, maxHistory }；
-     数据文件默认 <安装目录>/data/libretv-sync.json；可用环境变量 SYNC_CONFIG_FILE / SYNC_DATA_FILE 覆盖。
-   - 必须走 guardRequest（未配置密码 503、未登录 401）；runtime='nodejs'、dynamic='force-dynamic'。
-   - GET：返回 { enabled, filePath, defaultFilePath, maxHistory, exists, sizeBytes, updatedAt,
-     counts:{settings,history,progress,searchHistory} }；带 ?full=1 且已启用时附加 data。
-   - POST action=config：路径必须绝对（支持 ~ 展开），缺 .json 自动补；maxHistory 夹在 1–2000（非法回 100）；
-     启用且文件不存在时先建空文件；返回同样的 status。
-   - POST action=save：按 C 的规则合并后原子落盘，返回 status + 计数。
-   - POST action=trim：只按 maxHistory 裁剪历史。
-   - 同进程写请求用 Promise 链串行化；写盘 = 先写 .tmp 再 rename。
-
-B. 数据文件 schema（固定，两平台互读；不要加壳、不要压缩）
-   { "name":"LibreTV-Sync", "schema":1, "updatedAt":<ms>,
-     "settings": { "state": {…zustand 快照…}, "version": 9 },
-     "settingsMeta": { "<设置字段名>": <ms> },
-     "history":[ {id,sourceKey,sourceUrl?,vodId,title,pic?,episodeIndex,totalEpisodes,
-                  playbackPosition,duration,timestamp} ],
-     "progress":[ {key,position,duration,updatedAt} ],
-     "searchHistory":[ {text,timestamp} ],
-     "deleted": { "history": {id: ts}, "progress": {key: ts}, "searchHistory": {text: ts} },
-     "cleared": { "history": ts, "progress": ts, "searchHistory": ts } }
-   主键约定：history.id = `${sourceKey}_${vodId}`；progress.key = `${sourceKey}_${vodId}_${episodeIndex}`；
-   搜索用 text 本身当主键。
-   deleted / cleared 是墓碑：没有它们，并集合并会把刚清空、刚删掉的记录在下次拉取时又合并回来
-   （这正是「点了清空历史，刷新又出现、json 也没变」的原因）。墓碑同样受统一上限约束：
-每类最多保留「保留条数」那么多条（默认 100），且只留 90 天内的。
-
-C. 合并规则（服务端与客户端都用这一套，缺一不可）
-   - settings：逐字段比较 settingsMeta 时间戳，来件 >= 现存才覆盖（字段级后写者胜），meta 同步更新；
-   - history：按 id 合并，timestamp 新者胜；合并后按 timestamp 倒序截断到上限；
-   - progress：按 key 合并，updatedAt 新者胜，同样截断到上限；
-   - searchHistory：按 text 合并，timestamp 新者胜，同样截断到上限；
-   - 上限只有一个：设置里的「保留条数」（默认 100）。观看历史、播放进度、搜索记录、
-     每类删除标记都用这个数，超出按时间丢更早的，所以文件不会无限大。
-     注意进度是按「集」记的，一部 60 集的剧会占 60 条名额。
-   - 墓碑优先：条目时间 <= cleared 或 <= 对应 deleted 时间的一律丢弃；清空之后新产生的记录（时间更晚）正常保留；
-   - 未知字段原样保留，禁止整体覆盖文件。
-
-D. 新增 src/lib/cloud-sync.ts（客户端引擎，时序固定）
-   - localStorage 键：libretv-sync-stamps（字段时间戳）、libretv-sync-base（上次同步基线）、
-     libretv-sync-lastpush（快照指纹）、libretv-sync-pulled-at、libretv-sync-reloaded（防刷新循环）、
-     libretv-sync-tomb（本地墓碑，含 cleared 与 deleted）。
-   - 删除同步通道：db.ts 的 clearAllHistory / clearSearchHistory / removeHistory / removeSearchHistory
-     在本地删完后 dispatch CustomEvent('libretv-sync-change')，本模块监听后更新墓碑并立刻推送（不等 20 秒）；
-     监听必须在 startCloudSync 开头就挂上（早于登录/启用判断），否则这段时间清空的记录会在下次拉取时复活。
-   - 采集：设置取 localStorage['libretv-settings']（zustand 的 {state,version}）；
-     历史/进度/搜索取 Dexie 'libretv' 库的 history / progress / searchHistory 表；
-     历史按 timestamp 倒序截到 getHistoryLimit() 条。
-   - 推送：先拼指纹（设置整体 + history 的 id@timestamp@取整进度 + progress 的 key@updatedAt + 搜索 text@timestamp），
-     与 lastpush 相同就跳过；只给「相对 libretv-sync-base 真正变化过的设置字段」打当前时间戳，
-     未变字段保留旧时间戳——这是防止本机整体上传覆盖掉另一台设备较新设置的关键，不能省。
-   - 拉取：GET /api/store?full=1 → 先合并设置（字段级）并写回 localStorage['libretv-settings']；
-     再合并三张表（行级，Dexie bulkPut），最后按本机上限裁剪历史。
-   - 启动：startCloudSync() 由 Providers 调用；/api/store 在登录前返回 401，重试 6 次 × 4 秒；
-     同一会话 60 秒内只拉一次（sessionStorage 记录）；合并后若设置变化 → location.reload() 一次
-     （sessionStorage 标记防循环）。之后 setInterval 20 秒推送 + visibilitychange / pagehide 补推。
-   - 推送/拉取失败一律静默返回，不能阻断本地使用。
-
-E. 新增 src/components/cloud-sync-panel.tsx
-   设置 → 数据 → 跨设备同步：启用开关、文件路径输入（绝对路径 + 网盘目录示例）、
-   保留条数（1–2000，默认 100，历史/进度/搜索/墓碑共用这一个上限，同时写进 store）、保存设置（保存后若已启用立即上传一次）、
-   立即上传、立即拉取（拉到不同设置时提示并刷新）、文件状态（是否创建/大小/最后写入/条目统计）。
-
-F. 改 src/lib/db.ts
-   MAX_HISTORY 保留 100 作默认；新增模块级 historyLimit 与 setHistoryLimit()/getHistoryLimit()（上限 2000）；
-   upsertHistory 淘汰旧记录改用 historyLimit（不能再用 MAX_HISTORY）。
-   必须放 db 层：写入路径要用，db 反向 import store 会成环。
-
-G. 改 src/lib/store.ts（三处）
-   AppSettings 增加 historyLimit: number；初始值 100；加入 partialize 持久化（条数本身也随之同步）。
-
-H. 改 src/components/providers.tsx（三处）
-   rehydrate 且 applyEnvPresets 之后：setHistoryLimit(设置值) + void startCloudSync()；
-   再 useAppStore.subscribe 监听设置变化，实时 setHistoryLimit。
-   这一层必须晚于 rehydrate，否则读到的是默认值。
-
-I. 改 src/components/source-manager.tsx（四处）
-   SecondaryTab 联合类型加 'sync'；SECONDARY_TABS.data 加 { id:'sync', label:'跨设备同步' }；
-   import CloudSyncPanel；渲染区加 {current === 'sync' && <CloudSyncPanel />}。
-
-2.3 补丁包结构（保持这个结构，才能官方升级后一键复用）
-   patch/apply-patch.mjs      25 处文本替换 + 从 files/ 整文件写入 3 个新文件（共 28 项）；幂等，
-                              已打过输出「已打过/已存在」，锚点不匹配输出「不匹配」并以返回码 2 结束
-   patch/files/src/...        新增的 3 个模块原样存放（api/store/route.ts、lib/cloud-sync.ts、
-                              components/cloud-sync-panel.tsx）
-   patch/build-deploy.ps1     停服 → 备份到 .backup/<时间戳> → 复制 server.js/.next/node_modules/
-                              public/package.json → 启动 → 探活
-   patch/README.txt           升级四步、锚点不匹配怎么修
-   两份文档：使用说明.txt（本文件，怎么用）、补丁说明.txt（原理/逐处改动/macOS/升级/卸载）
-   注意：文本替换必须用函数式 replace（String.replace(from, () => to)），
-         否则 to 里的 $ 会被当成特殊模式，源码会被写坏（我踩过这个坑）。
-
-2.4 换到其他版本时怎么改（逻辑不动，只搬锚点）
-判断依据：package.json 的 version + src 目录结构。逐条核对，哪条不同就按对应说明适配；
-其余部分（接口契约、文件 schema、主键、合并规则、localStorage 键名、推送时序）一律不许改。
-
-1) 版本更老、还没用 Dexie（历史存在 localStorage）：lib/db.ts 可能没有 history/progress 表。
-   把 cloud-sync.ts 的采集与写回换成读该版本的 localStorage 历史键，字段按 B 的 schema 映射
-   （title / episodeIndex / playbackPosition / duration / timestamp 对应过去），合并仍按 C 执行。
-   接口与文件格式保持不变，这样不同版本之间也能互读同一个同步文件。
-2) 版本更老、用 Pages Router（有 pages/ 没 app/）：/api/store 放到 pages/api/store.ts，
-   用 NextApiRequest/NextApiResponse 包同一套函数；设置面板挂到该版本的设置弹窗，逻辑不动。
-3) PERSIST_KEY 不是 'libretv-settings' 或没有 partialize：按该版本实际键名改 cloud-sync.ts 的读/写；
-   没有 partialize 就把整个持久化对象当 settings.state。
-4) 详情字段改名（比如 vod_play_url 换名）：episodeTitles 的契约不变（与 episodes 等长、可缺省），只改解析来源。
-5) 官方重构了 store.ts / source-manager.tsx：优先让 api/store、cloud-sync.ts、同步面板三个文件保持原样，
-   只把「providers 里的启动时机」和「设置里的入口」重新挂到新版对应位置。
-
-任何版本都别做的四件事：改成前端直连网盘、换文件格式、改主键或字段名、
-把「只给变化字段打时间戳」简化成整体覆盖。这四条一改，多设备就互相覆盖，效果必然不一致。
-
-三、源（照抄，已在别的机器实测可用）
-点播源 16 个：
-  最大资源   https://api.zuidapi.com/api.php/provide/vod
-  暴风资源   https://bfzy2.tv/api.php/provide/vod
-  艾旦影视   https://pz.v88.qzz.io/?url=https://lovedan.net/api.php/provide/vod
-  金鹰点播   https://jyzyapi.com/provide/vod/from/jinyingyun/at/json
-  U酷影视    https://api.ukuapi88.com/api.php/provide/vod
-  红牛资源   https://www.hongniuzy2.com/api.php/provide/vod
-  豪华资源   https://hhzyapi.com/api.php/provide/vod
-  非凡资源   https://api.ffzyapi.com/api.php/provide/vod
-  优质资源   https://api.yyzy-tv.vip/inc/apijson.php
-  魔都动漫   https://caiji.moduapi.cc/api.php/provide/vod
-  魔都资源   https://www.mdzyapi.com/api.php/provide/vod
-  猫眼资源   https://api.maoyanapi.top/api.php/provide/vod
-  360资源    https://360zyzz.com/api.php/provide/vod
-  百度云资源 https://pz.v88.qzz.io/?url=https://api.apibdzy.com/api.php/provide/vod
-  无尽资源   https://api.wujinapi.com/api.php/provide/vod
-  淘片资源   https://taopianapi.com/cjapi/mc10/vod/json.html
-  注意：无尽用 .com 这个域名，.me 那个会被人机验证挡；淘片是 json.html 这种非标准入口。
-  加源前必须用「地址 + ?ac=videolist&wd=生万物&pg=1」验一遍，返回 {"list":[...]}
-  且有 .m3u8 才算能用，否则每次搜索都会白等一次超时。
-
-直播源 5 组：
-  央视+卫视(精选) http://127.0.0.1:18888/live-cn.m3u
-                 本地文件（public\live-cn.m3u），588 个频道，按名称去重，央视+卫视+体育；
-                 必须设 LIVE_ALLOW_PRIVATE=1，否则被 SSRF 校验挡掉；
-                 用 refresh-live.ps1 从 Guovin/iptv-api 每日列表重新生成（用法见下）
-  央视卫视(IPv6) https://cdn.jsdelivr.net/gh/fanmingming/live@main/tv/m3u/ipv6.m3u
-  国内电视       https://iptv-org.github.io/iptv/countries/cn.m3u
-  香港频道       https://iptv-org.github.io/iptv/countries/hk.m3u
-  台湾频道       https://iptv-org.github.io/iptv/countries/tw.m3u
-  说明：IPTV-org 的国内列表里 CCTV 条目多是境外重推流、基本播不了，所以加了两份国内列表。
-  「精选」不依赖 IPv6，普通宽带有 IPv4 就能播；「IPv6」那组要本机有公网 IPv6。
-
-  刷新精选直播列表（可选，源失效了再做）：
-  1) 把 refresh-live.ps1 放到安装目录（源站地址写在脚本里，可改）；
-  2) 右键「使用 PowerShell 运行」，或执行 powershell -ExecutionPolicy Bypass -File refresh-live.ps1；
-  3) 脚本会拉上游 m3u、跳过「更新时间」伪频道、按频道名去重，写出 public\live-cn.m3u，
-     同时同步到构建目录 public\，避免下次编译被旧文件覆盖；
-  4) 刷新网页即可，不用重启服务。macOS 上把脚本里的 curl 路径改成 /usr/bin/curl 即可，逻辑一样。
-
-四、网络环境注意（国内）
-  github.com 直连经常超时，可用 curl --connect-to github.com:443:140.82.113.4:443 下载；
-  raw.githubusercontent.com 需要 --connect-to ...:185.199.109.133:443；
-  live.fanmingming.com 不可达；npm 走 registry.npmmirror.com；codeload.github.com 可直连。
-
-五、交付清单与自检（逐条确认给我看）
-1. 安装目录内含：server.js、.next、node_modules、public、package.json、启动脚本、app.ico、data、patch、
-   使用说明.txt、补丁说明.txt
-2. 桌面快捷方式能启动并打开 http://127.0.0.1:18888/，输入 11223344 能进
-3. /api/status 返回 200，passwordRequired=true，点播源 16 个、直播源 5 个；
-   直播第一组「央视+卫视(精选)」能出 576 个频道（m3u 里 588 条，解析后按 id 去重）
-4. /api/detail 返回的 episodeTitles 与 episodes 等长且是中文分集名；播放页分集竖排显示全名
-5. 设置 → 数据 → 跨设备同步 存在；启用并保存后数据文件生成，「立即上传」后文件修改时间变化
-6. 关掉 next-server 窗口后端口释放，重新双击快捷方式能再起来；
-   重启后窗口里能看到「本机 / 局域网」两条地址，且 netstat 显示监听 0.0.0.0:18888
-7. 同网段的手机/平板浏览器打开 http://<本机IP>:18888/ 能出登录框（打不开先查防火墙和 AP 隔离）
-8. 安装目录、端口、密码、数据文件路径、patch 用法都写进使用说明.txt
-9. 一致性抽检：在设置里改一个开关并「立即上传」，看文件 mtime 变化；再用另一条命令
-   模拟第二台设备写入一条更旧的历史，确认它不会把新记录挤掉、也不会把设置里较新的字段改回去
-10. 两台真机互测（有条件时）：A 机改设置 → 等 20 秒 → B 机「立即拉取」→ 设置一致；
-   A 机看一集留进度 → B 机拉取后从同一位置续播
-11. 删除同步自检（之前出过 bug，必验）：页面里删一条观看历史或清空搜索 → 等 20 秒
-    （或切走再切回页面）→ 数据文件的 deleted / cleared 出现对应时间戳 → 点「立即拉取」，
-    确认被删的内容没有复活。
-12. 部署完先 Ctrl+F5 强刷一次浏览器，设置里能看到「数据 → 跨设备同步」才算前端生效
-    （旧缓存会看不到新面板，容易误判成部署失败）。
-
-六、跨设备同步的文件路径
-  Windows 填 D:\BaiduSyncdisk\LibreTV\libretv-sync.json
-  macOS   填 /Users/你的用户名/BaiduSyncdisk/LibreTV/libretv-sync.json
-  两台机器指向同一个云文件；先在一台上传，等网盘同步完成，再到另一台点「立即拉取」。
-  新机器第一次：先点「立即拉取」把历史和进度拿下来，确认无误再正常用。
-  网盘要是生成了冲突副本（libretv-sync (1).json 这类），先停掉一端，打开两个文件看时间戳，
-  保留较新的那份改名覆盖，再启动；不要两边同时开着各写各的。
-】
+八、卸载
+关掉终端里的服务，删除 ~/LibreTV、~/code/LibreTV 即可，无系统残留；
+若开了同步，记得处理网盘里的 libretv-sync.json（保留或删除）。
